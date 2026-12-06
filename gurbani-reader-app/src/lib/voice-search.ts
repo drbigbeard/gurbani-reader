@@ -8,14 +8,22 @@ import { SpeechRecognition } from '@capgo/capacitor-speech-recognition';
 import { Filesystem } from '@capacitor/filesystem';
 import {
   ENGLISH_INDIA_LOCALES,
+  ListenStepError,
   PUNJABI_LOCALES,
   SPEECH_SILENCE,
+  base64Bytes,
+  createListenTrace,
   createSilenceDetector,
   describeRoute,
+  formatListenTrace,
   localeSupported,
   planVoiceRoutes,
+  recordingProblem,
   routeKey,
+  serviceRetryWorthwhile,
   transcriptsFromSegments,
+  withTimeout,
+  type ListenStep,
   type VoiceCapabilities,
   type VoiceRoute,
 } from './voice-routing';
@@ -26,6 +34,16 @@ interface VoiceSearchPlugin {
   /** Android only: listens inside the app for the whole duration, restarting after each pause. */
   listenContinuous(options: { language: string; maxDurationMs: number }): Promise<{ segments: string[][] }>;
   stopContinuous(): Promise<void>;
+  addListener(eventName: 'listenEvent', listener: (event: ListenLogEvent) => void): Promise<PluginListenerHandle>;
+}
+
+/** One timed entry from the Android recogniser: what it did and when (ms since listening began). */
+export interface ListenLogEvent {
+  type: string;
+  ms: number;
+  text?: string;
+  code?: number;
+  alternatives?: string[];
 }
 
 export interface VoiceListenOptions {
@@ -59,6 +77,52 @@ let capabilitiesPromise: Promise<VoiceCapabilities> | null = null;
 // Routes that threw during this run of the app. They are skipped afterwards so a
 // broken recogniser costs the user one attempt, not one attempt every time.
 const failedRoutes = new Set<string>();
+// What happened, step by step, in the most recent listening attempt.
+let lastTrace: ListenStep[] = [];
+let trace = createListenTrace();
+// A recogniser check that has not answered in this time is treated as "not available".
+const PROBE_TIMEOUT_MS = 3_000;
+const READ_TIMEOUT_MS = 8_000;
+// The speech service can take several seconds to wake when it has been idle.
+const SERVICE_TIMEOUT_MS = 30_000;
+
+/** The steps of the most recent listening attempt, as data. */
+export function lastListenSteps(): ListenStep[] {
+  return lastTrace.slice();
+}
+
+/** Forgets which recognisers failed earlier, so a test can try each of them again. */
+export function resetVoiceRoutes(): void {
+  failedRoutes.clear();
+}
+
+/**
+ * Android only, for the listening test: listens with the phone's own recogniser for up to
+ * maxDurationMs (the phone side never allows more than 30 seconds) and reports every
+ * recogniser event as it happens. Never throws: a failure is returned in words.
+ */
+export async function androidListenWithLog(
+  maxDurationMs: number,
+  onEvent: (event: ListenLogEvent) => void,
+): Promise<{ segments: string[][]; failure: string }> {
+  await stopVoiceSearch();
+  const handle = await NativeVoiceSearch.addListener('listenEvent', onEvent);
+  stopActiveSession = async () => { await NativeVoiceSearch.stopContinuous().catch(() => undefined); };
+  try {
+    const { segments } = await NativeVoiceSearch.listenContinuous({ language: 'pa-IN', maxDurationMs });
+    return { segments: segments ?? [], failure: '' };
+  } catch (error) {
+    return { segments: [], failure: errorCode(error) === 'NO_MATCH' ? '' : errorMessage(error) };
+  } finally {
+    stopActiveSession = null;
+    await handle.remove().catch(() => undefined);
+  }
+}
+
+/** The steps of the most recent listening attempt, one per line, for the screen. */
+export function lastListenReport(): string {
+  return formatListenTrace(lastTrace);
+}
 
 /**
  * Finds out once which recognisers this device really has. Call it early (for
@@ -82,14 +146,22 @@ async function gatherCapabilities(): Promise<VoiceCapabilities> {
   };
   if (capabilities.platform === 'ios') {
     try {
-      capabilities.appleNetworkLocales = (await SpeechRecognition.getSupportedLanguages()).languages;
+      capabilities.appleNetworkLocales = (
+        await withTimeout(SpeechRecognition.getSupportedLanguages(), PROBE_TIMEOUT_MS, 'no answer')
+      ).languages;
     } catch {
       capabilities.appleNetworkLocales = [];
     }
     const probes = await Promise.all(
       [...PUNJABI_LOCALES, ...ENGLISH_INDIA_LOCALES].map(async (locale) => {
         try {
-          return (await SpeechRecognition.isOnDeviceRecognitionAvailable({ language: locale })).available ? locale : '';
+          return (
+            await withTimeout(
+              SpeechRecognition.isOnDeviceRecognitionAvailable({ language: locale }),
+              PROBE_TIMEOUT_MS,
+              'no answer',
+            )
+          ).available ? locale : '';
         } catch {
           return '';
         }
@@ -98,7 +170,9 @@ async function gatherCapabilities(): Promise<VoiceCapabilities> {
     capabilities.appleOnDeviceLocales = probes.filter(Boolean);
   } else if (capabilities.platform === 'android') {
     try {
-      capabilities.androidNativeAvailable = (await NativeVoiceSearch.available()).available;
+      capabilities.androidNativeAvailable = (
+        await withTimeout(NativeVoiceSearch.available(), PROBE_TIMEOUT_MS, 'no answer')
+      ).available;
     } catch {
       capabilities.androidNativeAvailable = false;
     }
@@ -184,20 +258,29 @@ export async function listenForSearch(
 ): Promise<string[]> {
   await stopVoiceSearch();
   const errors: string[] = [];
+  trace = createListenTrace();
+  lastTrace = [];
   const routes = planVoiceRoutes(await prepareVoiceSearch(), language, failedRoutes);
+  if (routes.length) trace.pass('recognisers', routes.map(describeRoute).join(', then '));
+  else trace.fail('recognisers', 'none available');
 
-  for (const route of routes) {
-    try {
-      const matches = await listenOnRoute(route, options);
-      if (matches.length) {
-        lastRoute = describeRoute(route);
-        return matches;
+  try {
+    for (const route of routes) {
+      try {
+        const matches = await listenOnRoute(route, options);
+        if (matches.length) {
+          lastRoute = describeRoute(route);
+          return matches;
+        }
+        errors.push(`${describeRoute(route)} heard no words.`);
+      } catch (error) {
+        // Permission refusals are the user's answer, not a broken recogniser.
+        if (!(error instanceof VoicePermissionError) && !(error instanceof VoiceNoResultError)) failedRoutes.add(routeKey(route));
+        errors.push(errorMessage(error));
       }
-    } catch (error) {
-      // Permission refusals are the user's answer, not a broken recogniser.
-      if (!(error instanceof VoicePermissionError) && !(error instanceof VoiceNoResultError)) failedRoutes.add(routeKey(route));
-      errors.push(errorMessage(error));
     }
+  } finally {
+    lastTrace = trace.steps();
   }
 
   const detail = [...new Set(errors.filter(Boolean))].slice(0, 2).join(' ');
@@ -209,8 +292,8 @@ export async function listenForSearch(
     );
   throw new Error(
     language === 'pa-IN'
-      ? `Punjabi recognition could not produce a transcript.${detail ? ` ${detail}` : ''}`
-      : `Voice recognition could not produce a transcript.${detail ? ` ${detail}` : ''}`,
+      ? detail || 'Punjabi recognition could not produce a transcript.'
+      : detail || 'Voice recognition could not produce a transcript.',
   );
 }
 
@@ -376,42 +459,60 @@ async function listenOnIos(
 }
 
 async function listenWithEnhancedPunjabi(options: VoiceListenOptions): Promise<string[]> {
-  if (!enhancedSpeechConsent())
-    throw new VoicePermissionError('Enhanced Punjabi recognition was not enabled.');
+  if (!enhancedSpeechConsent()) {
+    trace.fail('consent', 'not agreed');
+    throw new VoicePermissionError('Enhanced Punjabi recognition was not enabled. It can be turned on in Settings.');
+  }
+  trace.pass('consent');
 
   let permission = await CapacitorAudioRecorder.checkPermissions();
   if (permission.recordAudio === 'prompt' || permission.recordAudio === 'prompt-with-rationale')
     permission = await CapacitorAudioRecorder.requestPermissions();
-  if (permission.recordAudio !== 'granted')
-    throw new VoicePermissionError('Microphone access is required for enhanced Punjabi recognition.');
+  if (permission.recordAudio !== 'granted') {
+    trace.fail('microphone', String(permission.recordAudio));
+    throw new VoicePermissionError('Microphone access is required. Allow it for Shabad Sojhi in the phone\'s Settings.');
+  }
+  trace.pass('microphone');
 
-  const status = await CapacitorAudioRecorder.getRecordingStatus();
-  if (status.status !== 'INACTIVE')
-    await CapacitorAudioRecorder.cancelRecording().catch(() => undefined);
+  const speech = (options.source ?? 'voice-search') === 'voice-search';
+  try {
+    const status = await CapacitorAudioRecorder.getRecordingStatus();
+    if (status.status !== 'INACTIVE')
+      await CapacitorAudioRecorder.cancelRecording().catch(() => undefined);
 
-  await CapacitorAudioRecorder.startRecording({
-    sampleRate: 16_000,
-    bitRate: 32_000,
-    audioSessionMode: AudioSessionMode.Measurement,
-    audioSessionCategoryOptions:
-      options.source === 'same-device-speaker'
-        ? [AudioSessionCategoryOption.MixWithOthers, AudioSessionCategoryOption.DefaultToSpeaker]
-        : [AudioSessionCategoryOption.DefaultToSpeaker],
-  });
+    await CapacitorAudioRecorder.startRecording({
+      sampleRate: 16_000,
+      bitRate: 32_000,
+      // A spoken search uses the phone's ordinary voice levelling, so the end of speech
+      // can be detected. Keertan is recorded untouched.
+      audioSessionMode: speech ? AudioSessionMode.Default : AudioSessionMode.Measurement,
+      audioSessionCategoryOptions:
+        options.source === 'same-device-speaker'
+          ? [AudioSessionCategoryOption.MixWithOthers, AudioSessionCategoryOption.DefaultToSpeaker]
+          : [AudioSessionCategoryOption.DefaultToSpeaker],
+    });
+  } catch (error) {
+    trace.fail('record', errorMessage(error));
+    throw new ListenStepError('record', 'the microphone recording could not start.');
+  }
 
   let stopped = false;
   let stopResultUri = '';
+  let stopError = '';
   const stop = async () => {
     if (stopped) return;
     stopped = true;
-    const result = await CapacitorAudioRecorder.stopRecording();
-    stopResultUri = result.uri ?? '';
+    try {
+      const result = await CapacitorAudioRecorder.stopRecording();
+      stopResultUri = result.uri ?? '';
+    } catch (error) {
+      stopError = errorMessage(error);
+    }
   };
   stopActiveSession = stop;
   // Stop when the speaker stops, rather than after a fixed time. Music has no
   // pauses, so for Keertan only the ceiling applies.
   const maxDurationMs = options.maxDurationMs ?? SPEECH_SILENCE.maxDurationMs;
-  const speech = (options.source ?? 'voice-search') === 'voice-search';
   const detector = createSilenceDetector({
     ...SPEECH_SILENCE,
     maxDurationMs,
@@ -419,10 +520,16 @@ async function listenWithEnhancedPunjabi(options: VoiceListenOptions): Promise<s
     trailingSilenceMs: speech ? SPEECH_SILENCE.trailingSilenceMs : maxDurationMs,
   });
   const startedAt = Date.now();
+  let peakLevel = 0;
+  let levelsRead = false;
   await new Promise<void>((resolve) => {
     const poll = setInterval(() => {
       void CapacitorAudioRecorder.getCurrentAmplitude()
-        .then(({ value }) => value)
+        .then(({ value }) => {
+          levelsRead = true;
+          peakLevel = Math.max(peakLevel, value);
+          return value;
+        })
         .catch(() => 1) // if levels cannot be read, fall back to the ceiling only
         .then((level) => {
           // End early only once speech has been heard and has stopped. A quiet
@@ -444,32 +551,107 @@ async function listenWithEnhancedPunjabi(options: VoiceListenOptions): Promise<s
   });
   await stop();
   stopActiveSession = null;
+  const recordedSeconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+  const levelNote = levelsRead ? `loudest level ${Math.round(peakLevel * 100)}%` : 'level not readable';
 
-  if (!stopResultUri) throw new Error('The enhanced recogniser did not receive an audio recording.');
-  const response = await fetch(Capacitor.convertFileSrc(stopResultUri));
-  if (!response.ok) throw new Error('The recorded audio could not be prepared for recognition.');
-  const blob = await response.blob();
-  const audioBase64 = await blobToBase64(blob);
-  // The recording has been read into memory; do not leave it in the cache.
-  await discardRecording(stopResultUri);
+  if (!stopResultUri) {
+    trace.fail('record', stopError || 'no file was produced');
+    throw new ListenStepError('record', 'the phone produced no recording.');
+  }
+  trace.pass('record', `${recordedSeconds} s, ${levelNote}`);
 
-  const recognition = await fetch(enhancedSpeechUrl, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      ...(enhancedSpeechToken ? { 'x-shabad-beta-key': enhancedSpeechToken } : {}),
-    },
-    body: JSON.stringify({
-      audioBase64,
-      mimeType: blob.type || 'audio/mp4',
-      languageCode: 'pa-Guru-IN',
-      source: options.source ?? 'voice-search',
-    }),
+  let audioBase64 = '';
+  let mimeType = 'audio/mp4';
+  try {
+    ({ audioBase64, mimeType } = await withTimeout(readRecording(stopResultUri), READ_TIMEOUT_MS, 'no answer from the phone'));
+  } catch (error) {
+    trace.fail('read-recording', errorMessage(error));
+    throw new ListenStepError('read-recording', 'the recording could not be read back from the phone.');
+  } finally {
+    // The recording has been read into memory (or cannot be used); do not leave it in the cache.
+    await discardRecording(stopResultUri);
+  }
+  const bytes = base64Bytes(audioBase64);
+  const problem = recordingProblem(bytes);
+  if (problem) {
+    trace.fail('read-recording', problem);
+    throw new ListenStepError('read-recording', `${problem}.`);
+  }
+  trace.pass('read-recording', `${Math.round(bytes / 1024)} KB`);
+
+  const body = JSON.stringify({
+    audioBase64,
+    mimeType,
+    languageCode: 'pa-Guru-IN',
+    source: options.source ?? 'voice-search',
   });
-  if (!recognition.ok)
-    throw new Error(`Enhanced Punjabi recognition is unavailable (${recognition.status}).`);
-  const payload = (await recognition.json()) as { matches?: string[] };
-  return uniqueMatches(payload.matches ?? []);
+  let status = 0;
+  let payload: { matches?: string[] } = {};
+  let failure = '';
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), SERVICE_TIMEOUT_MS);
+    try {
+      const recognition = await fetch(enhancedSpeechUrl, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(enhancedSpeechToken ? { 'x-shabad-beta-key': enhancedSpeechToken } : {}),
+        },
+        body,
+        signal: abort.signal,
+      });
+      status = recognition.status;
+      failure = recognition.ok ? '' : `the service answered ${status}`;
+      if (recognition.ok) payload = (await recognition.json()) as { matches?: string[] };
+    } catch (error) {
+      status = 0;
+      failure = abort.signal.aborted ? `no answer in ${SERVICE_TIMEOUT_MS / 1000} s` : `not reached (${errorMessage(error)})`;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!failure || !serviceRetryWorthwhile(status) || attempt === 2) break;
+    trace.fail('send', `${failure}; trying once more`);
+  }
+  if (failure) {
+    trace.fail('send', failure);
+    throw new ListenStepError(
+      'send',
+      status === 0
+        ? 'the speech service could not be reached. Check the internet connection.'
+        : `the speech service is unavailable (${status}).`,
+    );
+  }
+  trace.pass('send', `${status}`);
+
+  const matches = uniqueMatches(payload.matches ?? []);
+  if (!matches.length) {
+    trace.fail('reply', 'no words recognised');
+    throw new VoiceNoResultError('No words were recognised in the recording. Try again nearer the sound.');
+  }
+  trace.pass('reply', `${matches.length} ${matches.length === 1 ? 'transcript' : 'transcripts'}`);
+  return matches;
+}
+
+/**
+ * Reads the finished recording into memory as base64.
+ *
+ * The file is read through the Filesystem plug-in. Reading it with fetch() looked like a
+ * failure on iPhone even when it worked: the iPhone web view serves audio files without an
+ * HTTP status, so the reply is marked as not OK for a perfectly good recording. fetch() is kept
+ * only as a second way in, and is judged by the bytes it returns, never by its status.
+ */
+async function readRecording(uri: string): Promise<{ audioBase64: string; mimeType: string }> {
+  try {
+    const { data } = await Filesystem.readFile({ path: uri });
+    const audioBase64 = typeof data === 'string' ? data : await blobToBase64(data);
+    if (base64Bytes(audioBase64) > 0) return { audioBase64, mimeType: 'audio/mp4' };
+  } catch {
+    // fall through to the second way in
+  }
+  const response = await fetch(Capacitor.convertFileSrc(uri));
+  const blob = await response.blob();
+  return { audioBase64: await blobToBase64(blob), mimeType: blob.type || 'audio/mp4' };
 }
 
 /** Whether the user has agreed to send recordings for enhanced Punjabi recognition. */

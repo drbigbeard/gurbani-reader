@@ -74,6 +74,50 @@ public class VoiceSearchPlugin extends Plugin {
     private boolean continuousClosing;
     private int continuousRestarts;
     private String continuousLastError = "";
+    // A timed record of what the recogniser did, sent to the app as it happens (event
+    // "listenEvent"), so a test screen can show how long it really listened.
+    private long continuousStartedAt;
+    private float continuousPeakLevel = -100f;
+    private long continuousLevelSentAt;
+
+    private void logEvent(String type, String text, Integer code, ArrayList<String> alternatives) {
+        JSObject event = new JSObject();
+        event.put("type", type);
+        event.put("ms", System.currentTimeMillis() - continuousStartedAt);
+        if (text != null) event.put("text", text);
+        if (code != null) event.put("code", code.intValue());
+        if (alternatives != null) event.put("alternatives", new JSArray(alternatives));
+        notifyListeners("listenEvent", event);
+    }
+
+    private void logEvent(String type) { logEvent(type, null, null, null); }
+
+    private String recogniserName() {
+        try {
+            String name = android.provider.Settings.Secure.getString(
+                getContext().getContentResolver(), "voice_recognition_service");
+            return name == null ? "" : name;
+        } catch (RuntimeException error) { return ""; }
+    }
+
+    private static String errorName(int error) {
+        switch (error) {
+            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: return "network timed out";
+            case SpeechRecognizer.ERROR_NETWORK: return "network";
+            case SpeechRecognizer.ERROR_AUDIO: return "audio recording";
+            case SpeechRecognizer.ERROR_SERVER: return "server";
+            case SpeechRecognizer.ERROR_CLIENT: return "client";
+            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: return "no speech heard in time";
+            case SpeechRecognizer.ERROR_NO_MATCH: return "nothing recognised";
+            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: return "recogniser busy";
+            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: return "no microphone permission";
+            case 10: return "too many requests";
+            case 11: return "server disconnected";
+            case 12: return "language not supported";
+            case 13: return "language not available";
+            default: return "code " + error;
+        }
+    }
 
     @PluginMethod
     public void listenContinuous(PluginCall call) {
@@ -92,7 +136,10 @@ public class VoiceSearchPlugin extends Plugin {
 
     @PluginMethod
     public void stopContinuous(PluginCall call) {
-        mainHandler.post(this::closeContinuous);
+        mainHandler.post(() -> {
+            if (continuousCall != null && !continuousClosing) logEvent("stop-asked");
+            closeContinuous();
+        });
         call.resolve();
     }
 
@@ -112,7 +159,11 @@ public class VoiceSearchPlugin extends Plugin {
             continuousClosing = false;
             continuousRestarts = 0;
             continuousLastError = "";
-            continuousDeadline = System.currentTimeMillis() + duration;
+            continuousStartedAt = System.currentTimeMillis();
+            continuousPeakLevel = -100f;
+            continuousLevelSentAt = 0;
+            continuousDeadline = continuousStartedAt + duration;
+            logEvent("start", recogniserName(), (int) duration, null);
             continuousIntent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             continuousIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             continuousIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
@@ -122,12 +173,16 @@ public class VoiceSearchPlugin extends Plugin {
             try {
                 continuousRecognizer = SpeechRecognizer.createSpeechRecognizer(getContext());
                 continuousRecognizer.setRecognitionListener(continuousListener);
+                logEvent("listen-start");
                 continuousRecognizer.startListening(continuousIntent);
             } catch (RuntimeException error) {
                 finishContinuous("The speech recogniser could not start.");
                 return;
             }
-            mainHandler.postDelayed(this::closeContinuous, duration);
+            mainHandler.postDelayed(() -> {
+                if (continuousCall != null && !continuousClosing) logEvent("time-up");
+                closeContinuous();
+            }, duration);
         });
     }
 
@@ -146,7 +201,7 @@ public class VoiceSearchPlugin extends Plugin {
         continuousRestarts += 1;
         mainHandler.postDelayed(() -> {
             if (continuousCall == null || continuousClosing || continuousRecognizer == null) return;
-            try { continuousRecognizer.startListening(continuousIntent); }
+            try { logEvent("listen-start"); continuousRecognizer.startListening(continuousIntent); }
             catch (RuntimeException error) { finishContinuous(null); }
         }, 120);
     }
@@ -154,6 +209,7 @@ public class VoiceSearchPlugin extends Plugin {
     private void finishContinuous(String failure) {
         PluginCall call = continuousCall;
         if (call == null) return;
+        logEvent("finished", failure, Math.round(continuousPeakLevel), null);
         continuousCall = null;
         mainHandler.removeCallbacksAndMessages(null);
         try { if (continuousRecognizer != null) { continuousRecognizer.cancel(); continuousRecognizer.destroy(); } }
@@ -186,16 +242,22 @@ public class VoiceSearchPlugin extends Plugin {
         @Override public void onResults(Bundle results) {
             ArrayList<String> heard = spoken(results);
             if (heard.isEmpty()) heard = continuousPartial;
+            logEvent("results", heard.isEmpty() ? "" : heard.get(0), null, heard);
             if (!heard.isEmpty()) continuousSegments.add(heard);
             continuousPartial = new ArrayList<>();
             restartOrFinish();
         }
         @Override public void onPartialResults(Bundle partialResults) {
             ArrayList<String> heard = spoken(partialResults);
-            if (!heard.isEmpty()) continuousPartial = heard;
+            if (!heard.isEmpty()) {
+                if (continuousPartial.isEmpty() || !heard.get(0).equals(continuousPartial.get(0)))
+                    logEvent("partial", heard.get(0), null, heard);
+                continuousPartial = heard;
+            }
         }
         @Override public void onError(int error) {
             if (continuousCall == null) return;
+            logEvent("error", errorName(error), error, continuousPartial.isEmpty() ? null : continuousPartial);
             if (!continuousPartial.isEmpty()) { continuousSegments.add(continuousPartial); continuousPartial = new ArrayList<>(); }
             switch (error) {
                 case SpeechRecognizer.ERROR_NO_MATCH:
@@ -221,11 +283,19 @@ public class VoiceSearchPlugin extends Plugin {
             }
             finishContinuous(null);
         }
-        @Override public void onReadyForSpeech(Bundle params) { }
-        @Override public void onBeginningOfSpeech() { }
-        @Override public void onRmsChanged(float rmsdB) { }
+        @Override public void onReadyForSpeech(Bundle params) { if (continuousCall != null) logEvent("ready"); }
+        @Override public void onBeginningOfSpeech() { if (continuousCall != null) logEvent("sound-began"); }
+        @Override public void onRmsChanged(float rmsdB) {
+            if (continuousCall == null) return;
+            if (rmsdB > continuousPeakLevel) continuousPeakLevel = rmsdB;
+            long now = System.currentTimeMillis();
+            if (now - continuousLevelSentAt >= 500) {
+                continuousLevelSentAt = now;
+                logEvent("level", null, Math.round(rmsdB), null);
+            }
+        }
         @Override public void onBufferReceived(byte[] buffer) { }
-        @Override public void onEndOfSpeech() { }
+        @Override public void onEndOfSpeech() { if (continuousCall != null) logEvent("sound-ended"); }
         @Override public void onEvent(int eventType, Bundle params) { }
     };
 

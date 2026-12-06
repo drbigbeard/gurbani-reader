@@ -38,8 +38,10 @@ import type {
 import { scoreSearchCandidate } from "./lib/search-core";
 import { heardConfidence, identifyHeard } from "./lib/heard-match";
 import { translationPlan } from "./lib/translation-plan";
+import { ListenProof } from "./components/ListenProof";
 import {
   activeVoiceRoute,
+  lastListenReport,
   listenForSearch,
   stopVoiceSearch,
   voiceCapabilityReport,
@@ -1155,6 +1157,8 @@ function Home({
   banis: BaniSummary[];
 }) {
   const [ang, setAng] = useState(String(currentAng));
+  // Stage 0: a plain listening test for the owner's phone. Removed when listening is rebuilt.
+  const [proofOpen, setProofOpen] = useState(false);
   const [preview, setPreview] = useState<CorpusSearchResponse>(emptySearch);
   useEffect(() => {
     const term = query.trim();
@@ -1189,6 +1193,12 @@ function Home({
   return (
     <section className="home">
       <PageHeading eyebrow="" title="Shabad Sojhi" />
+      <button className="home-proof" onClick={() => setProofOpen(true)}>
+        Listening test
+      </button>
+      {proofOpen && (
+        <ListenProof close={() => setProofOpen(false)} openSabad={openSabad} />
+      )}
       <div className="home-top">
         <button className="home-continue" onClick={continueReading}>
           <small>Continue reading</small>
@@ -3610,6 +3620,7 @@ function Settings({
   importData: (file: File) => Promise<void>;
 }) {
   const [voiceReport, setVoiceReport] = useState("");
+  const [listenTestRunning, setListenTestRunning] = useState(false);
   const [enhancedSpeechAllowed, setEnhancedSpeechAllowed] = useState(
     enhancedSpeechConsentGiven,
   );
@@ -3699,6 +3710,25 @@ function Settings({
             }
           >
             Check Punjabi recognition
+          </button>
+          <button
+            className="secondary"
+            disabled={listenTestRunning}
+            onClick={() => {
+              setListenTestRunning(true);
+              setVoiceReport("Listening for 5 seconds. Say or play some Gurbani…");
+              void listenForSearch("pa-IN", { maxDurationMs: 5_000, source: "nearby-audio" })
+                .then(
+                  (heard) => `Heard: ${heard[0]}`,
+                  (reason) => (reason instanceof Error ? reason.message : String(reason)),
+                )
+                .then((outcome) => {
+                  setVoiceReport(`${outcome}\n\n${lastListenReport()}`);
+                  setListenTestRunning(false);
+                });
+            }}
+          >
+            {listenTestRunning ? "Listening…" : "Test listening"}
           </button>
           {enhancedSpeechConfigured() && (
             <>

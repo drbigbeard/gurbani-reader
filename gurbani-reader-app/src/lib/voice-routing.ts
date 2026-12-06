@@ -152,3 +152,97 @@ export function transcriptsFromSegments(segments: string[][], maxTranscripts = 5
   }
   return transcripts;
 }
+
+// ---------------------------------------------------------------------------
+// Step-by-step record of one listening attempt, so a failure names its step.
+
+export type ListenStepName =
+  | 'recognisers'
+  | 'consent'
+  | 'microphone'
+  | 'record'
+  | 'read-recording'
+  | 'send'
+  | 'reply';
+
+const STEP_LABELS: Record<ListenStepName, string> = {
+  recognisers: 'Choosing a recogniser',
+  consent: 'Permission to use the speech service',
+  microphone: 'Microphone permission',
+  record: 'Recording',
+  'read-recording': 'Reading the recording',
+  send: 'Sending to the speech service',
+  reply: 'Reply from the speech service',
+};
+
+export interface ListenStep {
+  step: ListenStepName;
+  ok: boolean;
+  detail: string;
+  ms: number;
+}
+
+/** An error that knows which step of listening failed. */
+export class ListenStepError extends Error {
+  readonly step: ListenStepName;
+  constructor(step: ListenStepName, message: string) {
+    super(`${STEP_LABELS[step]} failed: ${message}`);
+    this.step = step;
+  }
+}
+
+export function createListenTrace(now: () => number = Date.now) {
+  const steps: ListenStep[] = [];
+  let mark = now();
+  const add = (step: ListenStepName, ok: boolean, detail: string) => {
+    const time = now();
+    steps.push({ step, ok, detail, ms: Math.max(0, Math.round(time - mark)) });
+    mark = time;
+  };
+  return {
+    pass: (step: ListenStepName, detail = '') => add(step, true, detail),
+    fail: (step: ListenStepName, detail: string) => add(step, false, detail),
+    steps: () => steps.slice(),
+  };
+}
+
+/** One line per step, in plain words, for the screen. */
+export function formatListenTrace(steps: ListenStep[]): string {
+  if (!steps.length) return 'No listening attempt has been made yet.';
+  return steps
+    .map((entry, index) =>
+      `${index + 1}. ${STEP_LABELS[entry.step]}: ${entry.ok ? 'done' : 'FAILED'}${entry.detail ? ` (${entry.detail})` : ''}, ${(entry.ms / 1000).toFixed(1)} s`)
+    .join('\n');
+}
+
+/** Bytes represented by a base64 string. */
+export function base64Bytes(base64: string): number {
+  const clean = base64.replace(/[^A-Za-z0-9+/]/gu, '');
+  return Math.floor((clean.length * 3) / 4);
+}
+
+/** A recording shorter than this cannot hold speech: about a quarter of a second at 32 kbit/s. */
+export const MINIMUM_RECORDING_BYTES = 1_000;
+
+/** Says what is wrong with a recording of this size, or '' when it is usable. */
+export function recordingProblem(bytes: number): string {
+  if (bytes <= 0) return 'the recording is empty';
+  if (bytes < MINIMUM_RECORDING_BYTES) return `the recording is too short to hold speech (${bytes} bytes)`;
+  return '';
+}
+
+/** A second attempt is worthwhile for a network failure (status 0) or a service-side fault. */
+export function serviceRetryWorthwhile(status: number): boolean {
+  return status === 0 || status === 429 || status >= 500;
+}
+
+/** Rejects with `message` if the promise has not settled within `ms`. */
+export function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      value => { clearTimeout(timer); resolve(value); },
+      error => { clearTimeout(timer); reject(error); },
+    );
+  });
+}
