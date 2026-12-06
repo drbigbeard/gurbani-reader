@@ -1,5 +1,5 @@
 import { lines, phoneticCandidates } from '../data/fixture';
-import type { BaniSummary, BaniView, CanonicalLine, ConcordancePage, ContributorSummary, CorpusInfo, CorpusSearchResponse, FrequencyPage, GlossaryResult, GroupedFrequency, ProviderAnalysis, ProviderCoverage, RaagContributorSummary, RaagSummary, RankedForm, RelatedForm, SearchCandidate, SearchFilters, SearchMode, ShabadView, SourceWorkOption, TextUnitSummary, TggspCollectionSummary, WordStats } from '../types';
+import type { LineSummary, WordCount, WordLine, WordMeaning, WordScope, BaniSummary, BaniView, CanonicalLine, ConcordancePage, ContributorSummary, CorpusInfo, CorpusSearchResponse, FrequencyPage, GlossaryResult, GroupedFrequency, ProviderAnalysis, ProviderCoverage, RaagContributorSummary, RaagSummary, RankedForm, RelatedForm, SearchCandidate, SearchFilters, SearchMode, ShabadView, SourceWorkOption, TextUnitSummary, TggspCollectionSummary, WordStats } from '../types';
 import { MobileCorpusGateway } from './mobile-gateway';
 
 const lexicalTokens = (line: CanonicalLine): string[] =>
@@ -35,6 +35,11 @@ export interface CorpusGateway {
   getTggspCollection(code: string): Promise<BaniView>;
   linesByIds(ids: string[]): Promise<CanonicalLine[]>;
   textUnitsByIds(ids: string[]): Promise<TextUnitSummary[]>;
+  lineSummaries?(ids: string[]): Promise<Map<string, LineSummary>>;
+  wordCount?(word: string, scope?: WordScope): Promise<WordCount>;
+  wordLines?(word: string, scope?: WordScope, limit?: number, offset?: number): Promise<WordLine[]>;
+  wordMeaning?(word: string, lineId?: string | null): Promise<WordMeaning | null>;
+  rankedWords?(scope?: WordScope, letter?: string, limit?: number, offset?: number): Promise<FrequencyPage>;
 }
 
 class FixtureCorpusGateway implements CorpusGateway {
@@ -184,9 +189,33 @@ export class HttpCorpusGateway implements CorpusGateway {
   }
 }
 
+/**
+ * Review only (never in a phone build): reads the real reading database through a small
+ * local bridge (scripts/dev-db-bridge.mjs), so every screen can be looked at with real data.
+ */
+class BridgeCorpusGateway extends MobileCorpusGateway {
+  private readonly bridge: string;
+  constructor(bridge: string) {
+    super();
+    this.bridge = bridge;
+    this.installComplete = true;
+  }
+  protected db() {
+    const query = async (sql: string, params: unknown[] = []) => {
+      const response = await fetch(this.bridge, { method: 'POST', body: JSON.stringify({ sql, params }) });
+      if (!response.ok) throw new Error(`Review bridge: ${await response.text()}`);
+      return response.json();
+    };
+    return Promise.resolve({ query } as never);
+  }
+}
+
 const apiUrl = import.meta.env.VITE_CORPUS_API_URL?.trim();
+const bridgeUrl = import.meta.env.DEV ? String(import.meta.env.VITE_DB_BRIDGE ?? '').trim() : '';
 export const corpusGateway: CorpusGateway = MobileCorpusGateway.supported()
   ? new MobileCorpusGateway()
+  : bridgeUrl
+    ? new BridgeCorpusGateway(bridgeUrl)
   : apiUrl
     ? new HttpCorpusGateway(apiUrl)
     : new FixtureCorpusGateway();

@@ -16,3 +16,8 @@ gurbani-reader-app/android/app/src/main/assets/public/
 gurbani-reader-app/ios/App/App/public/
 
 gurbani-corpus-poc/imports/
+
+# The owner's own Dasam translations: private until SikhRI's written permission is on file.
+gurbani-reader-app/data/owner-layer/*.private.json
+# Local preview settings
+gurbani-reader-app/.env.development.local

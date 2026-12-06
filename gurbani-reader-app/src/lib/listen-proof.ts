@@ -232,7 +232,7 @@ export interface ProofReport {
   build: string;
   platform: string;
   device: string;
-  tried: keyof typeof TRIED_LABELS;
+  tried?: keyof typeof TRIED_LABELS;
   android?: AndroidSummary;
   ios?: IosListen[];
   checks: ProofCheck[];
@@ -299,10 +299,10 @@ function iosLines(listens: IosListen[]): string[] {
 export function formatProofReport(report: ProofReport): string {
   const when = new Date(report.startedAt);
   const lines: string[] = [
-    `Shabad Sojhi listening test (${report.build})`,
+    `Shabad Sojhi listening report (${report.build})`,
     `${when.toLocaleDateString('en-GB')} at ${when.toLocaleTimeString('en-GB')}`,
     `Phone: ${report.platform}. ${report.device}`,
-    `Tried: ${TRIED_LABELS[report.tried]}`,
+    ...(report.tried ? [`Tried: ${TRIED_LABELS[report.tried]}`] : []),
     '',
   ];
   if (report.android) lines.push(...androidLines(report.android));

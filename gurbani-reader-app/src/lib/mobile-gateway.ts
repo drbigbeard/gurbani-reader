@@ -1,4 +1,6 @@
 import { Capacitor } from "@capacitor/core";
+import { wordScopeSql } from "./word-scope";
+export { wordScopeSql };
 import {
   CapacitorSQLite,
   SQLiteConnection,
@@ -39,7 +41,12 @@ import type {
   SourceWorkOption,
   TextUnitSummary,
   TggspCollectionSummary,
+  LineSummary,
   TggspLineTerm,
+  WordCount,
+  WordLine,
+  WordMeaning,
+  WordScope,
   WordStats,
 } from "../types";
 import {
@@ -1452,6 +1459,148 @@ export class MobileCorpusGateway {
     });
   }
 
+
+  /** English, Raag and writer for a set of lines, to show under search and listening results. */
+  async lineSummaries(ids: string[]): Promise<Map<string, LineSummary>> {
+    const wanted = [...new Set(ids.filter(Boolean))].slice(0, 400);
+    const found = new Map<string, LineSummary>();
+    if (!wanted.length) return found;
+    const db = await this.db();
+    const result = await db.query(
+      `SELECT l.id, l.source_work_id AS sourceWorkId, l.ang, COALESCE(l.raag, '') AS raag,
+          COALESCE(c.preferred_name, '') AS contributorName,
+          COALESCE((SELECT content FROM line_translation x WHERE x.canonical_line_id = l.id AND x.provider = 'banidb' AND x.language = 'en'), '') AS english
+       FROM canonical_line l LEFT JOIN contributor c ON c.id = l.contributor_id
+       WHERE l.id IN (${wanted.map(() => "?").join(",")})`,
+      wanted,
+    );
+    for (const row of result.values ?? [])
+      found.set(String(row.id), {
+        id: String(row.id),
+        sourceWorkId: String(row.sourceWorkId),
+        ang: numberValue(row.ang),
+        raag: String(row.raag),
+        contributorName: String(row.contributorName),
+        english: String(row.english),
+      });
+    return found;
+  }
+
+  /** How often one written form occurs, in the whole library or within one source or one Bani. */
+  async wordCount(word: string, scope: WordScope = {}): Promise<WordCount> {
+    const db = await this.db();
+    const where = wordScopeSql(scope);
+    const result = await db.query(
+      `SELECT COUNT(*) AS occurrences, COUNT(DISTINCT t.line_id) AS lines,
+              COUNT(DISTINCT t.text_unit_id) AS shabads
+       FROM token_occurrence t
+       WHERE t.token_class = 'lexical_gurmukhi' AND t.comparison_form = ? ${where.clause}`,
+      [word.normalize("NFC"), ...where.params],
+    );
+    const row = first(result.values);
+    return {
+      occurrences: numberValue(row.occurrences),
+      lines: numberValue(row.lines),
+      shabads: numberValue(row.shabads),
+    };
+  }
+
+  /** The lines in which a written form occurs, within the same scope as wordCount. */
+  async wordLines(word: string, scope: WordScope = {}, limit = 40, offset = 0): Promise<WordLine[]> {
+    const db = await this.db();
+    const where = wordScopeSql(scope);
+    const result = await db.query(
+      `SELECT DISTINCT l.id, l.source_work_id AS sourceWorkId, l.text_unit_id AS textUnitId, l.ang,
+          l.gurmukhi, COALESCE(l.transliteration, '') AS transliteration, COALESCE(l.raag, '') AS raag,
+          COALESCE(c.preferred_name, '') AS contributorName,
+          COALESCE((SELECT content FROM line_translation x WHERE x.canonical_line_id = l.id AND x.provider = 'banidb' AND x.language = 'en'), '') AS english
+       FROM token_occurrence t JOIN canonical_line l ON l.id = t.line_id
+       LEFT JOIN contributor c ON c.id = l.contributor_id
+       WHERE t.token_class = 'lexical_gurmukhi' AND t.comparison_form = ? ${where.clause}
+       ORDER BY l.source_work_id = 'source:G' DESC, l.source_work_id, l.ang, l.line_order LIMIT ? OFFSET ?`,
+      [word.normalize("NFC"), ...where.params, limit, offset],
+    );
+    return (result.values ?? []).map((row) => ({
+      id: String(row.id),
+      sourceWorkId: String(row.sourceWorkId),
+      textUnitId: String(row.textUnitId),
+      ang: numberValue(row.ang),
+      gurmukhi: String(row.gurmukhi),
+      transliteration: String(row.transliteration),
+      raag: String(row.raag),
+      contributorName: String(row.contributorName),
+      english: String(row.english),
+    }));
+  }
+
+  /**
+   * The dictionary entry for a word: the one written for this very line when there is one,
+   * otherwise the entry most often given for the same written form elsewhere.
+   */
+  async wordMeaning(word: string, lineId?: string | null): Promise<WordMeaning | null> {
+    const db = await this.db();
+    const form = word.normalize("NFC");
+    const columns = `headword, COALESCE(transliteration,'') AS transliteration, COALESCE(meaning_en,'') AS meaningEn,
+      COALESCE(grammar_en,'') AS grammarEn, COALESCE(etymology_en,'') AS etymologyEn,
+      COALESCE(meaning_pa,'') AS meaningPa, COALESCE(grammar_pa,'') AS grammarPa, COALESCE(etymology_pa,'') AS etymologyPa`;
+    const shape = (row: DatabaseRow, forThisLine: boolean): WordMeaning => ({
+      headword: String(row.headword),
+      transliteration: String(row.transliteration ?? ""),
+      meaningEn: String(row.meaningEn ?? ""),
+      grammarEn: String(row.grammarEn ?? ""),
+      etymologyEn: String(row.etymologyEn ?? ""),
+      meaningPa: String(row.meaningPa ?? ""),
+      grammarPa: String(row.grammarPa ?? ""),
+      etymologyPa: String(row.etymologyPa ?? ""),
+      forThisLine,
+    });
+    if (lineId) {
+      const here = await db.query(
+        `SELECT ${columns} FROM tggsp_line_term WHERE canonical_line_id = ? AND headword = ? LIMIT 1`,
+        [lineId, form],
+      );
+      if (here.values?.length) return shape(here.values[0] as DatabaseRow, true);
+    }
+    const elsewhere = await db.query(
+      `SELECT ${columns}, COUNT(*) AS uses FROM tggsp_line_term WHERE headword = ?
+       GROUP BY meaning_en, meaning_pa ORDER BY uses DESC LIMIT 1`,
+      [form],
+    );
+    if (elsewhere.values?.length) return shape(elsewhere.values[0] as DatabaseRow, false);
+    return null;
+  }
+
+  /** The written forms that occur most often, within one source or one Bani. */
+  async rankedWords(scope: WordScope = {}, letter = "", limit = 100, offset = 0): Promise<FrequencyPage> {
+    const db = await this.db();
+    const where = wordScopeSql(scope);
+    const letterClause = letter ? "AND t.exact_form LIKE ?" : "";
+    const params = [...where.params, ...(letter ? [`${letter}%`] : [])];
+    const [count, rows] = await Promise.all([
+      db.query(
+        `SELECT COUNT(*) AS total FROM (SELECT t.exact_form FROM token_occurrence t
+          WHERE t.token_class = 'lexical_gurmukhi' ${where.clause} ${letterClause} GROUP BY t.exact_form)`,
+        params,
+      ),
+      db.query(
+        `SELECT t.exact_form AS form, COUNT(*) AS frequency, COUNT(DISTINCT t.line_id) AS distinctLines
+         FROM token_occurrence t WHERE t.token_class = 'lexical_gurmukhi' ${where.clause} ${letterClause}
+         GROUP BY t.exact_form ORDER BY frequency DESC, t.exact_form LIMIT ? OFFSET ?`,
+        [...params, limit, offset],
+      ),
+    ]);
+    return {
+      total: numberValue(first(count.values).total),
+      offset,
+      limit,
+      forms: (rows.values ?? []).map((row) => ({
+        form: String(row.form),
+        frequency: numberValue(row.frequency),
+        distinctLines: numberValue(row.distinctLines),
+      })),
+    };
+  }
+
   async sources(): Promise<SourceWorkOption[]> {
     const db = await this.db();
     const result = await db.query(
@@ -1823,7 +1972,7 @@ export class MobileCorpusGateway {
   }
 
   /** False when the full reading database could not be installed and only the sample is present. */
-  private installComplete = false;
+  protected installComplete = false;
 
   /**
    * Earlier versions each left their own reading database on the phone (about 450 MB a
@@ -1849,7 +1998,7 @@ export class MobileCorpusGateway {
     }
   }
 
-  private db(): Promise<SQLiteDBConnection> {
+  protected db(): Promise<SQLiteDBConnection> {
     if (!this.connection) this.connection = this.open();
     return this.connection;
   }

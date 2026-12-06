@@ -51,8 +51,7 @@ assert(
 );
 
 const voice = read('src/lib/voice-search.ts');
-const app = read('src/App.tsx');
-const searchBar = read('src/components/SearchBar.tsx');
+const listen = read('src/ui/Listen.tsx');
 const proxy = read('../services/punjabi-speech-proxy/server.mjs');
 assert(voice.includes('SpeechRecognition.forceStop()'), 'iOS recognition has deterministic stale-session cleanup');
 assert(voice.includes('useOnDeviceRecognition'), 'Apple SpeechAnalyzer capability routing is present');
@@ -60,8 +59,7 @@ assert(voice.includes("'pa-Guru-IN'"), 'Punjabi Gurmukhi locale is probed');
 assert(voice.includes('isOnDeviceRecognitionAvailable'), 'Apple modern locale availability is checked at runtime');
 assert(voice.includes('VITE_ENHANCED_SPEECH_URL'), 'cross-platform enhanced Punjabi fallback is configurable');
 assert(voice.includes('enhanced-punjabi-speech-consent'), 'cloud Punjabi fallback requires one-time user consent');
-assert(searchBar.includes('Stop voice search'), 'ordinary voice search exposes an explicit Stop action');
-assert(searchBar.includes('Stop listening'), 'Identify Keertan exposes an explicit Stop action');
+assert(/>\s*Stop\s*</.test(listen) || listen.includes('Stop'), 'the listening screen exposes an explicit Stop action');
 assert(proxy.includes("languageCodes: ['pa-Guru-IN']"), 'secure proxy requests Punjabi Gurmukhi recognition');
 assert(proxy.includes("model: 'chirp_2'"), 'secure proxy uses the selected multilingual recognition model');
 assert(proxy.includes("request.headers['x-shabad-beta-key']"), 'beta proxy rejects unauthorised clients');

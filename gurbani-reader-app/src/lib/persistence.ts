@@ -44,6 +44,13 @@ export interface ReaderPreferences {
     browse: RememberedFilter<BrowseFilterState>;
   };
   seenGuideTips: string[];
+  /** The redesign's two reading looks. "auto" follows the phone's dark setting. */
+  look: "paper" | "night" | "auto";
+  showGurmukhi: boolean;
+  showMeaning: boolean;
+  /** Auto-scroll speed in screen points a second. */
+  autoScrollSpeed: number;
+  keepAwake: boolean;
 }
 
 export type HomeModule =
@@ -62,6 +69,33 @@ export interface PersonalData {
   keertanTests: KeertanIdentificationTest[];
   feedbackRecords: FeedbackRecord[];
   myBaniIds: string[];
+  /** Every Shabad found by listening, newest first. Kept automatically. */
+  heard: HeardEntry[];
+  /** Where reading was left, for "Continue reading" on Home. */
+  place: ReadingPlace | null;
+}
+
+export interface HeardEntry {
+  id: string;
+  at: string;
+  textUnitId: string;
+  lineId: string | null;
+  gurmukhi: string;
+  where: string;
+  /** The words the recogniser heard, as shown under the results. */
+  heardText: string;
+}
+
+export interface ReadingPlace {
+  kind: "bani" | "shabad" | "ang" | "vaar";
+  id: string;
+  /** Gurmukhi title where there is one. */
+  title: string;
+  subtitle: string;
+  lineId: string | null;
+  /** 0 to 1: how far through. */
+  fraction: number;
+  at: string;
 }
 
 export interface PersonalCollection {
@@ -187,6 +221,11 @@ export const defaultPreferences: ReaderPreferences = {
     },
   },
   seenGuideTips: [],
+  look: "paper",
+  showGurmukhi: true,
+  showMeaning: true,
+  autoScrollSpeed: 14,
+  keepAwake: true,
 };
 
 export const defaultPersonalData: PersonalData = {
@@ -202,6 +241,8 @@ export const defaultPersonalData: PersonalData = {
   keertanTests: [],
   feedbackRecords: [],
   myBaniIds: [],
+  heard: [],
+  place: null,
 };
 
 export function usePersistentState<T>(

@@ -323,3 +323,45 @@ export interface CoverageState {
   provider: string;
   status: "available" | "not_published" | "not_available" | "alignment_review";
 }
+
+/** Where a word is counted: the whole library, one source, or one Bani. */
+export interface WordScope {
+  sourceWorkId?: string;
+  baniId?: string;
+}
+export interface WordCount {
+  occurrences: number;
+  lines: number;
+  shabads: number;
+}
+export interface WordLine {
+  id: string;
+  sourceWorkId: string;
+  textUnitId: string;
+  ang: number;
+  gurmukhi: string;
+  transliteration: string;
+  raag: string;
+  contributorName: string;
+  english: string;
+}
+export interface WordMeaning {
+  headword: string;
+  transliteration: string;
+  meaningEn: string;
+  grammarEn: string;
+  etymologyEn: string;
+  meaningPa: string;
+  grammarPa: string;
+  etymologyPa: string;
+  /** True when the entry was written for the very line the word was tapped in. */
+  forThisLine: boolean;
+}
+export interface LineSummary {
+  id: string;
+  sourceWorkId: string;
+  ang: number;
+  raag: string;
+  contributorName: string;
+  english: string;
+}

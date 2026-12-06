@@ -172,6 +172,14 @@ export function buildRomanFtsQuery(value: string, allowOneOmission = false): str
     const consonants = ftsToken(consonantWord(word));
     const options = [`roman:${exact}*`, `roman_phonetic:${phonetic}*`];
     if (consonants.length >= 3) options.push(`roman_consonants:${consonants}*`);
+    // People often write a closing nasal ("khushian", "patshahian") that the stored
+    // transliteration leaves out, so the word is also looked for without it.
+    if (word.length > 4 && /[aeiou]n$/u.test(word)) {
+      const bare = word.slice(0, -1);
+      options.push(`roman_phonetic:${ftsToken(phoneticWord(bare))}*`);
+      const bareConsonants = ftsToken(consonantWord(bare));
+      if (bareConsonants.length >= 3) options.push(`roman_consonants:${bareConsonants}*`);
+    }
     return `(${[...new Set(options)].join(' OR ')})`;
   });
   return faultTolerantFts(groups, allowOneOmission);

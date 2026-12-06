@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "note": "The owner's own English for Dasam Banis. Private: copy this file to dasam-owner-translations.private.json (which git ignores) and fill that in; it is built into the app only when VITE_OWNER_BUILD=true, and must stay out of the public repository and any public release until SikhRI's written permission is on file. Keys are Bani tokens (jaap, shabad-hazare-patshahi-10, tav-prasad-savaiye, benti-chaupai); each holds line order -> English.",
+  "banis": {}
+}

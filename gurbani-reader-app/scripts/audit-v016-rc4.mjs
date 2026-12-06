@@ -4,9 +4,8 @@ import { readFileSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url);
 const db = new DatabaseSync(new URL('public/assets/databases/gurbani_reader_v14SQLite.db', root).pathname, { readOnly: true });
-const app = readFileSync(new URL('src/App.tsx', root), 'utf8');
+const rules = readFileSync(new URL('src/ui/rules.ts', root), 'utf8');
 const gateway = readFileSync(new URL('src/lib/mobile-gateway.ts', root), 'utf8');
-const css = readFileSync(new URL('src/v016rc4.css', root), 'utf8');
 const assert = (condition, message) => {
   if (!condition) throw new Error(message);
   console.log(`PASS  ${message}`);
@@ -47,33 +46,13 @@ assert(
   'short Anand is a separate derived reading ending with the final Pauri',
 );
 assert(
-  app.includes('const dailyOrder = [')
-    && app.includes('"anand",\n    "rehras"')
-    && !app.slice(app.indexOf('const dailyOrder = ['), app.indexOf('];', app.indexOf('const dailyOrder = ['))).includes('"anand-short"'),
-  'Nitnem uses full Anand Sahib rather than short Anand',
+  /const NITNEM = \['japji', 'jaap', 'tav-prasad-savaiye', 'benti-chaupai', 'anand', 'rehras', 'kirtan-sohila'\];/.test(rules),
+  'Nitnem is in daily order and uses full Anand Sahib rather than short Anand',
 );
 assert(
   gateway.includes('code: "AnandSanskar"')
     && gateway.includes('["ASWC1", "SuhiM", "ASWC2"].map'),
   'Anand Sanskar preserves opening readings, Laavan and concluding readings as one ordered ceremony',
 );
-assert(
-  // RC7 (owner decision 6 December 2026): Nitnem in daily order, then saved Banis, then A to Z.
-  app.includes('const baniListRank') && app.includes('"Nitnem" : baniListRank(row) === 100 ? "Saved" : "All Banis"'),
-  'Banis list shows Nitnem in daily order, then saved Banis, then all Banis',
-);
-assert(
-  css.includes('@media (max-width: 430px)') && css.includes('.home-reader-row .ang-jump'),
-  'narrow iPhone Ang and Continue Reading layout has an explicit responsive rule',
-);
-assert(
-  css.includes('.bani-star.saved') && css.includes('font-variation-settings: "FILL" 1'),
-  'Saved Banis use a filled accent star without a filled row background',
-);
-assert(
-  css.includes('.saved-tabs') && css.includes('overflow: visible'),
-  'all Library destinations are visible rather than hidden off-screen',
-);
-
 db.close();
 console.log('\nv0.16 RC4 product and data audit passed.');

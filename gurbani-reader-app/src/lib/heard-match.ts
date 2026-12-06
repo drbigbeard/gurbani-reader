@@ -102,6 +102,7 @@ export interface HeardResultLike {
   textUnitId?: string | null;
   lineId?: string | null;
   searchScore?: number;
+  gurmukhi?: string;
 }
 
 export interface HeardCandidate<T> {
@@ -154,7 +155,71 @@ export function heardConfidence(candidate: Pick<HeardCandidate<unknown>, 'window
 }
 
 /** A whole phrase found inside one line (exactly or by sound) needs no further searching. */
-const DECISIVE_SCORE = 860;
+export const DECISIVE_SCORE = 860;
+
+export type HeardVerdict = 'strong' | 'likely' | 'possible' | 'nothing';
+
+const sameLine = (left?: string, right?: string) =>
+  Boolean(left && right) && heardWords(left as string).join(' ') === heardWords(right as string).join(' ');
+
+/**
+ * The decision the listening screen acts on. "strong" is the only verdict that lets a Shabad
+ * open by itself, so it is reached two ways only:
+ *  - several searched windows agree on one Shabad, well ahead of the next (keertan); or
+ *  - one short recited phrase of at least four words was found whole inside a line, and no
+ *    other Shabad matched it as well (a spoken line).
+ * The same line standing in two places (for example Ang 552 and Ang 644) is not a rival to
+ * itself: either place is the line that was heard.
+ */
+export function heardVerdict<T extends HeardResultLike>(
+  ranked: HeardCandidate<T>[],
+  wordsHeard = 0,
+): HeardVerdict {
+  const top = ranked[0];
+  if (!top) return 'nothing';
+  const rivals = ranked.slice(1).filter(row => !sameLine(row.best.gurmukhi, top.best.gurmukhi));
+  const byAgreement = heardConfidence(top, rivals[0]);
+  if (byAgreement === 'strong') return 'strong';
+  const wholePhraseOnly = top.windowsSearched === 1;
+  const topScore = top.best.searchScore ?? 0;
+  const rivalScore = rivals[0]?.best.searchScore ?? 0;
+  if (wholePhraseOnly && wordsHeard >= 4 && topScore >= DECISIVE_SCORE && rivalScore < DECISIVE_SCORE)
+    return 'strong';
+  return byAgreement;
+}
+
+/** The number of distinct words in the recogniser's best version of what it heard. */
+export function wordsHeardIn(transcripts: string[]): number {
+  return collapseRepeats(heardWords(transcripts[0] ?? '')).length;
+}
+
+/**
+ * Finds the line being sung or recited inside a Shabad that is already known ("find the line
+ * again"). Every searched window is scored against every line; the line with the best total wins.
+ * Returns null when nothing in the Shabad resembles what was heard.
+ */
+export function locateLine<L extends { id: string }>(
+  transcripts: string[],
+  lines: L[],
+  score: (query: string, line: L) => number,
+  minimum = 600,
+): L | null {
+  const queries = heardQueries(transcripts, 12);
+  if (!queries.length || !lines.length) return null;
+  let best: L | null = null;
+  let bestTotal = 0;
+  for (const line of lines) {
+    let total = 0;
+    let top = 0;
+    for (const query of queries) {
+      const value = score(query, line);
+      if (value >= minimum) total += value;
+      if (value > top) top = value;
+    }
+    if (top >= minimum && total > bestTotal) { best = line; bestTotal = total; }
+  }
+  return best;
+}
 
 /**
  * Finds the Shabads for what was heard. The whole phrase is tried first, because for a
