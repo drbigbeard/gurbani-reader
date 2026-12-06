@@ -77,6 +77,10 @@
    "fingerprint": "6bba03f3233c5043276f8545",
    "approved": "2026-12-06"
   },
+  "AKV:244:1010": {
+   "fingerprint": "c9ab819be590f515fd9ff22a",
+   "approved": "2026-12-06"
+  },
   "AKV:246:1016": {
    "fingerprint": "482a5f5725ddfbc38371a6c8",
    "approved": "2026-12-06"
@@ -119,6 +123,10 @@
   },
   "AKV:251:1037": {
    "fingerprint": "dac4066c0d5d23f30a2c4bbd",
+   "approved": "2026-12-06"
+  },
+  "AKV:251:1038": {
+   "fingerprint": "f6a264674fe42b174bbe3060",
    "approved": "2026-12-06"
   },
   "AKV:251:1039": {
@@ -663,6 +671,10 @@
   },
   "Sohila:315:1273": {
    "fingerprint": "38dbc16691d1707ef005802d",
+   "approved": "2026-12-06"
+  },
+  "Sohila:316:1275": {
+   "fingerprint": "856c09fe65ca2394ae2f60fd",
    "approved": "2026-12-06"
   },
   "SPurkhu:440:1757": {

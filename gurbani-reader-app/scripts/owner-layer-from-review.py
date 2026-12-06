@@ -22,20 +22,21 @@ How a row is read:
   * a line the owner already has   never written; if the owner typed a change there it is reported, not applied.
 
 Usage (needs openpyxl):
-  python -I scripts/owner-layer-from-review.py <returned.xlsx> data/owner-layer/tggsp-owner-layer.json [--out other.json] [--dry-run]
+  python -I scripts/owner-layer-from-review.py <returned.xlsx> data/owner-layer/tggsp-owner-layer.json [--out other.json] [--dry-run] [--review name]
 """
 import hashlib, json, re, sys
 import openpyxl
 
-args = [a for a in sys.argv[1:] if not a.startswith("--")]
+args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith("--") and sys.argv[i - 1] not in ("--out", "--review")]
 workbook_path, layer_path = args[0], args[1]
 out_path = sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else layer_path
 dry_run = "--dry-run" in sys.argv
-REVIEW = "passages-to-approve-2026-12-06"
+# Each review workbook has its own name, so importing one never removes the lines another added.
+REVIEW = sys.argv[sys.argv.index("--review") + 1] if "--review" in sys.argv else "passages-to-approve-2026-12-06"
 clean = lambda value: re.sub(r"[ \t ]+", " ", str(value if value is not None else "")).strip()
 
 layer = json.load(open(layer_path, encoding="utf-8"))
-kept = [row for row in layer["lines"] if "review" not in row]              # everything that is not ours stays, in place
+kept = [row for row in layer["lines"] if row.get("review") != REVIEW]              # everything that is not ours stays, in place
 owner_text = {row["canonicalLineId"]: row for row in kept if clean(row.get("english"))}
 
 book = openpyxl.load_workbook(workbook_path, data_only=True)

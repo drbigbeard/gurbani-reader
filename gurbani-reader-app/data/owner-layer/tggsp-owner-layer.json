@@ -15877,6 +15877,83 @@
    "note": "",
    "fromProviderText": true,
    "review": "passages-to-approve-2026-12-06"
+  },
+  {
+   "passage": "AKV:244:1010",
+   "canonicalLineId": "line:banidb:21168",
+   "gurmukhi": "ਨਾ ਏਹੁ ਤੁਟੈ ਨਾ ਮਲੁ ਲਗੈ ਨਾ ਏਹੁ ਜਲੈ ਨ ਜਾਇ ॥",
+   "english": "Neither does it break, nor dirt clings (to it); neither does it burn, nor gets lost.",
+   "transliteration": "",
+   "status": "Approve",
+   "note": "",
+   "fromProviderText": true,
+   "review": "three-passages-2026-12-06"
+  },
+  {
+   "passage": "AKV:244:1010",
+   "canonicalLineId": "line:banidb:21169",
+   "gurmukhi": "ਧੰਨੁ ਸੁ ਮਾਣਸ ਨਾਨਕਾ ਜੋ ਗਲਿ ਚਲੇ ਪਾਇ ॥",
+   "english": "O Nanak! Blessed are those beings who walk, having worn (it) around (their) neck.",
+   "transliteration": "",
+   "status": "Approve",
+   "note": "",
+   "fromProviderText": true,
+   "review": "three-passages-2026-12-06"
+  },
+  {
+   "passage": "AKV:251:1038",
+   "canonicalLineId": "line:banidb:21307",
+   "gurmukhi": "ਤਿਨੑ ਨੇਹੁ ਲਗਾ ਰਬ ਸੇਤੀ ਦੇਖਨੑੇ ਵੀਚਾਰਿ ॥",
+   "english": "Their love is attached to (IkOankar, and they) are engrossed in the thought of seeing (IkOankar).",
+   "transliteration": "",
+   "status": "Approve",
+   "note": "",
+   "fromProviderText": true,
+   "review": "three-passages-2026-12-06"
+  },
+  {
+   "passage": "AKV:251:1038",
+   "canonicalLineId": "line:banidb:21311",
+   "gurmukhi": "ਦੀਬਾਨੁ ਏਕੋ ਕਲਮ ਏਕਾ ਹਮਾ ਤੁਮੑਾ ਮੇਲੁ ॥",
+   "english": "(There) is only one Court, (and) one Pen; (there), the union of yours and ours (will take place).",
+   "transliteration": "",
+   "status": "Approve",
+   "note": "",
+   "fromProviderText": true,
+   "review": "three-passages-2026-12-06"
+  },
+  {
+   "passage": "Sohila:316:1275",
+   "canonicalLineId": "line:banidb:557",
+   "gurmukhi": "ਕੈਸੀ ਆਰਤੀ ਹੋਇ ॥ ਭਵ ਖੰਡਨਾ ਤੇਰੀ ਆਰਤੀ ॥",
+   "english": "O Liberator from birth and death (IkOankar)! What an (amazing) Arti is happening; in Your Arti",
+   "transliteration": "",
+   "status": "Approve",
+   "note": "",
+   "fromProviderText": true,
+   "review": "three-passages-2026-12-06"
+  },
+  {
+   "passage": "Sohila:316:1275",
+   "canonicalLineId": "line:banidb:559",
+   "gurmukhi": "ਸਹਸ ਤਵ ਨੈਨ ਨਨ ਨੈਨ ਹਹਿ ਤੋਹਿ ਕਉ ਸਹਸ ਮੂਰਤਿ ਨਨਾ ਏਕ ਤੋੁਹੀ ॥",
+   "english": "(O IkOankar!) Yours are thousands of eyes, (yet) You have no (distinct) eyes. Yours are thousands of forms, (yet) You have no (distinct) form.",
+   "transliteration": "",
+   "status": "Approve",
+   "note": "",
+   "fromProviderText": true,
+   "review": "three-passages-2026-12-06"
+  },
+  {
+   "passage": "Sohila:316:1275",
+   "canonicalLineId": "line:banidb:565",
+   "gurmukhi": "ਹਰਿ ਚਰਣ ਕਵਲ ਮਕਰੰਦ ਲੋਭਿਤ ਮਨੋ ਅਨਦਿਨੋੁ ਮੋਹਿ ਆਹੀ ਪਿਆਸਾ ॥",
+   "english": "O Hari! (My) mind is tempted (to taste) the nectar of Your lotus-feet. Every day, I have a thirst (for it).",
+   "transliteration": "",
+   "status": "Approve",
+   "note": "",
+   "fromProviderText": true,
+   "review": "three-passages-2026-12-06"
   }
  ],
  "reviews": [
@@ -15886,6 +15963,13 @@
    "workbookSha256": "5f6a4e09224527b76b29cfd14d9fce4a19ccbe3ddf119cd39b5ba382afe3423e",
    "passagesImported": 138,
    "linesAdded": 1018
+  },
+  {
+   "review": "three-passages-2026-12-06",
+   "workbook": "12_THREE_PASSAGES_TO_APPROVE.as-approved.xlsx",
+   "workbookSha256": "06180aa8bf2ae6a1d20382142be95f0ffca3b0f17adeb348866127deb4e46b41",
+   "passagesImported": 3,
+   "linesAdded": 7
   }
  ]
 }
