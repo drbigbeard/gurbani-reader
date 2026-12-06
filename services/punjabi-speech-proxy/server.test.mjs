@@ -47,3 +47,9 @@ test('recognition rejects a client without the beta credential before processing
   assert.equal(response.status, 401);
   assert.deepEqual(await response.json(), { error: 'Unauthorised beta client.' });
 });
+
+test('a regional recogniser is called on its own regional address', async () => {
+  const { speechEndpoint } = await import('./server.mjs');
+  assert.equal(speechEndpoint('europe-west4'), 'europe-west4-speech.googleapis.com');
+  assert.equal(speechEndpoint('global'), 'speech.googleapis.com');
+});

@@ -8,7 +8,12 @@ const location = process.env.SPEECH_LOCATION || 'europe-west4';
 const betaKey = process.env.SHABAD_SOJHI_BETA_KEY || '';
 const recognizer = process.env.SPEECH_RECOGNIZER
   || `projects/${projectId}/locations/${location}/recognizers/_`;
-const client = new speechV2.SpeechClient();
+// Speech-to-Text V2 only accepts a regional recogniser on that region's own address.
+// The default address serves "global" only and rejects every other location.
+export function speechEndpoint(speechLocation) {
+  return speechLocation === 'global' ? 'speech.googleapis.com' : `${speechLocation}-speech.googleapis.com`;
+}
+const client = new speechV2.SpeechClient({ apiEndpoint: speechEndpoint(location) });
 const maximumBodyBytes = 5 * 1024 * 1024;
 const phraseHints = [
   'ਗੁਰਬਾਣੀ',
