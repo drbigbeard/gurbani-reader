@@ -18,7 +18,7 @@ without uploading anything.
 - Display name: `Shabad Sojhi`
 - iOS bundle identifier: `com.drbigbeard.shabadsojhi`
 - Marketing version: `0.17.0` (Apple allows only numbers and dots, so `0.17.0-beta.1` is `0.17.0` here)
-- Current build number: `28` (last uploaded: 0.16.0 build 25 on 6 December 2026)
+- Current build number: `29`, ready for the next upload (last uploaded: 0.17.0 build 28 on 6 December 2026, built with Xcode 27.1)
 - Minimum supported iOS version: `15.0`
 
 Android deliberately retains `app.gurbani.reader.local` so existing local
