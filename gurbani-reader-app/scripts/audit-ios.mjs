@@ -15,7 +15,16 @@ const project = read('ios/App/App.xcodeproj/project.pbxproj');
 const swiftPackage = read('ios/App/CapApp-SPM/Package.swift');
 const voice = read('src/lib/voice-search.ts');
 const html = read('index.html');
-const css = read('src/v016.css');
+const css = read('src/ui/app.css');
+const appVersion = JSON.parse(read('package.json')).version;
+// Apple accepts only numbers and dots here, so 0.17.0-beta.1 is 0.17.0 on the iPhone.
+const marketingVersion = appVersion.split('-')[0];
+const settings = name => [...project.matchAll(new RegExp(`${name} = ([^;]+);`, 'g'))].map(match => match[1]);
+const buildNumbers = settings('CURRENT_PROJECT_VERSION');
+const marketingVersions = settings('MARKETING_VERSION');
+// The highest build number already uploaded to App Store Connect (0.16.0 build 25, 6 December 2026;
+// build 26 was prepared for RC7). Raise this whenever a build is uploaded.
+const LAST_UPLOADED_BUILD = 26;
 
 assert(swiftPackage.includes('CapgoCapacitorSpeechRecognition'), 'Capgo iOS Speech Recognition package was not added by Capacitor sync.');
 assert(
@@ -39,7 +48,23 @@ assert(
 );
 assert(!info.includes('<string>armv7</string>'), 'Legacy armv7 capability must not be required.');
 assert(project.includes('IPHONEOS_DEPLOYMENT_TARGET = 15.0;'), 'iOS 15 deployment target changed unexpectedly.');
-assert(project.includes('CURRENT_PROJECT_VERSION = 26;'), 'RC7 must use TestFlight build 26.');
+assert(
+  marketingVersions.length === 2 && marketingVersions.every(value => value === marketingVersion),
+  `The iPhone version must be ${marketingVersion} (from package.json ${appVersion}) for both build types; found ${marketingVersions.join(', ')}.`
+);
+assert(
+  buildNumbers.length === 2 && buildNumbers[0] === buildNumbers[1] && /^\d+$/u.test(buildNumbers[0]),
+  `Debug and Release must share one whole-number build number; found ${buildNumbers.join(', ')}.`
+);
+assert(
+  Number(buildNumbers[0]) > LAST_UPLOADED_BUILD,
+  `Build number ${buildNumbers[0]} is not higher than the last one uploaded (${LAST_UPLOADED_BUILD}).`
+);
+// Apple, from April 2027: built with the iOS 27 SDK and targeting iOS 15 or later.
+assert(
+  settings('IPHONEOS_DEPLOYMENT_TARGET').every(value => Number.parseFloat(value) >= 15),
+  'Apple requires a deployment target of iOS 15 or later from April 2027.'
+);
 assert(project.includes('TARGETED_DEVICE_FAMILY = "1,2";'), 'Universal iPhone/iPad device family setting is missing.');
 assert(
   project.match(/PRODUCT_BUNDLE_IDENTIFIER = com\.drbigbeard\.shabadsojhi;/g)?.length === 2,
@@ -51,16 +76,17 @@ assert(css.includes('env(safe-area-inset-bottom)'), 'Bottom safe-area handling i
 
 const sourceDatabase = resolve(root, 'public/assets/databases/gurbani_reader_v14SQLite.db');
 const bundledDatabase = resolve(root, 'ios/App/App/public/assets/databases/gurbani_reader_v14SQLite.db');
-assert(existsSync(sourceDatabase), 'Prepared v10 SQLite database is missing.');
-assert(existsSync(bundledDatabase), 'The v10 SQLite database was not copied into the iOS bundle. Run npm run ios:prepare.');
+assert(existsSync(sourceDatabase), 'Prepared v14 SQLite database is missing.');
+assert(existsSync(bundledDatabase), 'The v14 SQLite database was not copied into the iOS bundle. Run npm run ios:prepare.');
 assert(statSync(sourceDatabase).size === statSync(bundledDatabase).size, 'Bundled iOS database does not match the prepared source database.');
 assert(readFileSync(bundledDatabase).subarray(0, 16).toString() === 'SQLite format 3\u0000', 'Bundled iOS database is not a valid SQLite file.');
 
 console.log(JSON.stringify({
   status: 'pass',
   platform: 'ios',
-  version: '0.16.0',
-  build: '24',
+  version: marketingVersion,
+  appVersion,
+  build: buildNumbers[0],
   bundleIdentifier: 'com.drbigbeard.shabadsojhi',
   deploymentTarget: '15.0',
   packagedDatabaseBytes: statSync(bundledDatabase).size,

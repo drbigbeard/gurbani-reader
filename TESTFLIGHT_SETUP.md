@@ -6,15 +6,19 @@ build only when it is started manually and the protected `testflight` environmen
 contains all required secrets.
 
 Apple has required App Store Connect uploads to be built with Xcode 26 and an
-iOS 26 SDK since 28 April 2026. The upload workflow therefore uses GitHub's
-macOS 26 runner and checks the Xcode major version before building.
+iOS 26 SDK since 28 April 2026. From April 2027 (Apple gives no day yet) uploads
+must be built with Xcode 27 and the iOS 27 SDK, and target iOS 15 or later. Both
+workflows therefore run on GitHub's `xcode-27` image and stop at the start if
+Xcode or the iOS SDK is older than 27. `Validate iOS build` also compiles the
+unsigned iPhone release build against that SDK, so the toolchain can be proved
+without uploading anything.
 
 ## Fixed application identity
 
 - Display name: `Shabad Sojhi`
 - iOS bundle identifier: `com.drbigbeard.shabadsojhi`
-- Marketing version: `0.16.0`
-- Current build number: `22`
+- Marketing version: `0.17.0` (Apple allows only numbers and dots, so `0.17.0-beta.1` is `0.17.0` here)
+- Current build number: `28` (last uploaded: 0.16.0 build 25 on 6 December 2026)
 - Minimum supported iOS version: `15.0`
 
 Android deliberately retains `app.gurbani.reader.local` so existing local
@@ -147,9 +151,9 @@ audits, builds the native iOS app, checks that the provisioning profile exactly
 matches the team and bundle identifier, archives the app, and uploads it.
 
 Every subsequent App Store Connect upload must use a build number that has not
-already been uploaded for version `0.16.0`. Increment
-`CURRENT_PROJECT_VERSION` in both Debug and Release build settings before the
-next upload.
+already been uploaded. Increment `CURRENT_PROJECT_VERSION` in both Debug and
+Release build settings before the next upload, and raise `LAST_UPLOADED_BUILD`
+in `gurbani-reader-app/scripts/audit-ios.mjs` after each upload.
 
 ## Enable family testing
 

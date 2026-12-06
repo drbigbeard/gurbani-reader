@@ -11,7 +11,8 @@ permissions:
 
 jobs:
   ios:
-    runs-on: macos-15
+    # The same image the TestFlight upload uses, so this run proves the upload toolchain without uploading.
+    runs-on: xcode-27
     env:
       VITE_ENHANCED_SPEECH_URL: ${{ secrets.ENHANCED_SPEECH_URL }}
       VITE_ENHANCED_SPEECH_TOKEN: ${{ secrets.ENHANCED_SPEECH_TOKEN }}
@@ -25,6 +26,16 @@ jobs:
           node-version: 22.22.0
           cache: npm
           cache-dependency-path: gurbani-reader-app/package-lock.json
+      - name: Require Xcode 27 and the iOS 27 SDK
+        run: |
+          xcodebuild -version
+          XCODE_MAJOR="$(xcodebuild -version | awk '/Xcode/ { split($2, version, "."); print version[1] }')"
+          IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iOS SDK: $IOS_SDK"
+          test "$XCODE_MAJOR" -ge 27 && test "${IOS_SDK%%.*}" -ge 27 || {
+            echo "::error::From April 2027 Apple accepts only uploads built with Xcode 27 or later and the iOS 27 SDK or later."
+            exit 1
+          }
       - run: npm ci
       - name: Install the approved reading database (pinned, checksummed)
         run: npm run corpus:install-release
@@ -43,9 +54,28 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/ShabadSojhiDerivedData" \
             CODE_SIGNING_ALLOWED=NO \
             build
+      - name: Compile the iPhone release build against the iOS 27 SDK (unsigned, nothing uploaded)
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ShabadSojhiDerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          BUILT_APP="$RUNNER_TEMP/ShabadSojhiDerivedData/Build/Products/Release-iphoneos/App.app"
+          for key in CFBundleShortVersionString CFBundleVersion MinimumOSVersion DTXcode DTSDKName DTPlatformVersion; do
+            echo "$key: $(/usr/libexec/PlistBuddy -c "Print :$key" "$BUILT_APP/Info.plist")"
+          done
+          /usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$BUILT_APP/Info.plist" | grep -Eq '^iphoneos(2[7-9]|[3-9][0-9])\.' || {
+            echo "::error::The iPhone build was not made with the iOS 27 SDK or later."
+            exit 1
+          }
       - name: Upload compiled simulator build for inspection
         uses: actions/upload-artifact@v4
         with:
-          name: Shabad-Sojhi-v0.16.0-rc7-iOS-Simulator
+          name: Shabad-Sojhi-iOS-Simulator
           path: ${{ runner.temp }}/ShabadSojhiDerivedData/Build/Products/Debug-iphonesimulator/App.app
           if-no-files-found: error

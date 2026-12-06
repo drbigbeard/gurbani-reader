@@ -12,7 +12,8 @@ concurrency:
 
 jobs:
   testflight:
-    runs-on: macos-26
+    # GitHub's Xcode 27 image (macOS 27); the plain macos-26 image stops at Xcode 26.
+    runs-on: xcode-27
     environment: testflight
     defaults:
       run:
@@ -31,12 +32,14 @@ jobs:
           cache: npm
           cache-dependency-path: gurbani-reader-app/package-lock.json
 
-      - name: Require Apple's current upload toolchain
+      - name: Require Xcode 27 and the iOS 27 SDK
         run: |
           xcodebuild -version
           XCODE_MAJOR="$(xcodebuild -version | awk '/Xcode/ { split($2, version, "."); print version[1] }')"
-          test "$XCODE_MAJOR" -ge 26 || {
-            echo "::error::Apple requires App Store Connect uploads to use Xcode 26 or later."
+          IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iOS SDK: $IOS_SDK"
+          test "$XCODE_MAJOR" -ge 27 && test "${IOS_SDK%%.*}" -ge 27 || {
+            echo "::error::From April 2027 Apple accepts only uploads built with Xcode 27 or later and the iOS 27 SDK or later."
             exit 1
           }
 
