@@ -4,7 +4,7 @@
 // Builds used to regenerate the database by fetching BaniDB live. Upstream text is
 // corrected from time to time, so that fetch stopped matching its own checksum and
 // no build could complete. The database below is byte-for-byte the one shipped in
-// v0.16 RC7. A new corpus is adopted deliberately: publish a new asset, review the
+// v0.16 RC7 with the owner's approved passage review added (v13). A new corpus is adopted deliberately: publish a new asset, review the
 // differences, then change the three constants here.
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
@@ -14,9 +14,9 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 
 export const RELEASE_DB = {
-  url: 'https://github.com/drbigbeard/gurbani-reader/releases/download/corpus-v12-2026-12/gurbani_reader_v12SQLite.db.gz',
-  archiveSha256: '2090015a90b020048dbdc75ff55a350243bd99a2978150574c744b09a488b169',
-  databaseSha256: '87bfb0e52a8903d187fdd6b39c7c22d1980dec197ba322083ddfc99a8ebf80fa',
+  url: 'https://github.com/drbigbeard/gurbani-reader/releases/download/corpus-v13-2026-12/gurbani_reader_v13SQLite.db.gz',
+  archiveSha256: 'bc8ed324827ec058ecb8c8bebcea7d38c7b930130d0d9536413727a4bd78c8f0',
+  databaseSha256: 'c1fa18b56f0da470c38589df510eaf94aa306f69c729c4977dc152ef8bb2e011',
 };
 
 export async function sha256File(path) {
@@ -59,6 +59,6 @@ export async function installReleaseDatabase(outputPath, source = RELEASE_DB, ar
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${resolve(process.argv[1])}`).href) {
-  const target = process.argv[2] ?? 'public/assets/databases/gurbani_reader_v12SQLite.db';
+  const target = process.argv[2] ?? 'public/assets/databases/gurbani_reader_v13SQLite.db';
   console.log(JSON.stringify(await installReleaseDatabase(target), null, 2));
 }

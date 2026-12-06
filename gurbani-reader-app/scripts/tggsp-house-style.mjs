@@ -23,12 +23,19 @@ export const BROKEN_WORDS = [
   ['Rigv ed', 'Rigved'],
 ];
 
+// Places where the English word is not the musical term and must keep its own spelling:
+// "rags" meaning torn cloth (Asa Ki Var, Ang 473). Put back after the spelling rules run.
+export const KEEP = [
+  ['raags outwardly', 'rags outwardly'],
+];
+
 const wordRules = WORDS.map(([from, to]) => [new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])${from}(?![\\p{L}\\p{M}\\p{N}_])`, 'gu'), to]);
 
 function styleText(text) {
   let out = text;
   for (const [from, to] of BROKEN_WORDS) out = out.split(from).join(to);
   for (const [pattern, to] of wordRules) out = out.replace(pattern, to);
+  for (const [styled, kept] of KEEP) out = out.split(styled).join(kept);
   return out
     .replace(/[ \t ]{2,}/gu, ' ')
     .replace(/([(\[])[ \t ]+/gu, '$1')

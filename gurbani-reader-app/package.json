@@ -30,6 +30,7 @@
     "data:upgrade-v10": "node scripts/upgrade-mobile-db-v10.mjs",
     "data:upgrade-v11": "node scripts/upgrade-mobile-db-v11.mjs",
     "data:upgrade-v12": "node scripts/upgrade-mobile-db-v12.mjs",
+    "data:upgrade-v13": "node scripts/upgrade-mobile-db-v13.mjs",
     "corpus:restore": "node scripts/restore-corpus-pack.mjs",
     "corpus:install-release": "node scripts/fetch-release-db.mjs",
     "native:sync": "npm run build:native && cap sync",

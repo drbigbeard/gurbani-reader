@@ -54,6 +54,14 @@ for mapped in csv.DictReader(open(map_path, encoding='utf-8-sig')):
         'workbookRow': row_number,
     })
 
+# Lines the owner approved in the passage review are not in this workbook. Carry them over, so
+# that regenerating the layer from the workbook can never drop them.
+import os
+previous = json.load(open(out_path, encoding='utf-8')) if os.path.exists(out_path) else {}
+have = {row['canonicalLineId'] for row in lines if row['english']}
+carried = [row for row in previous.get('lines', []) if 'review' in row and row['canonicalLineId'] not in have]
+lines += carried
+
 layer = {
     'about': 'Owner layer for TGGSP text in Shabad Sojhi. Applied after every TGGSP refresh; owner text wins.',
     'source': {'workbook': workbook_path.split('/')[-1], 'workbookSha256': hashlib.sha256(open(workbook_path, 'rb').read()).hexdigest()},
@@ -62,5 +70,6 @@ layer = {
     'headings': headings,
     'lines': lines,
 }
+if previous.get('reviews'): layer['reviews'] = previous['reviews']
 json.dump(layer, open(out_path, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
-print(json.dumps({'headings': len(headings), 'lines': len(lines), 'corrections': len(corrections)}))
+print(json.dumps({'headings': len(headings), 'lines': len(lines), 'corrections': len(corrections), 'carriedFromPassageReview': len(carried)}))

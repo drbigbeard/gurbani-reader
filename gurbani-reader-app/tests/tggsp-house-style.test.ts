@@ -30,3 +30,8 @@ test('dictionary entries: English text is styled, identifiers and Panjabi entrie
   const panjabi = JSON.stringify({ language: 'panjabi', meaning: 'Nam' });
   assert.equal(houseStyleJson(panjabi), panjabi);
 });
+
+test('"rags" meaning torn cloth is not respelt as the musical Raag', async () => {
+  const { houseStyle } = await import('../scripts/tggsp-house-style.mjs');
+  assert.equal(houseStyle('(even though they wear) rags outwardly, and sing rags.'), '(even though they wear) rags outwardly, and sing raags.');
+});

@@ -212,6 +212,41 @@ export function removePlaceholders(db) {
   return removed;
 }
 
+/**
+ * Links Gurbani lines that sit inside a passage's own run but were never matched to it.
+ * Run before the owner layer is applied, so that the owner's lines for them are found.
+ */
+export function linkLinesInsidePassages(db) {
+  const ordered = db.prepare(`SELECT l.id, l.gurmukhi, l.text_unit_id FROM canonical_line l WHERE l.source_work_id='source:G'
+    ORDER BY l.ang, l.line_order, CAST(l.upstream_id AS INTEGER), l.id`).all();
+  const position = new Map(ordered.map((line, index) => [line.id, index]));
+  const memberIds = db.prepare(`SELECT DISTINCT m.canonical_line_id id FROM tggsp_line_alignment a JOIN tggsp_line_member m ON m.alignment_id=a.id
+    WHERE a.collection_code=? AND a.section_id=? AND a.subsection_id=?`);
+  const inCollection = db.prepare(`SELECT 1 FROM tggsp_line_member m JOIN tggsp_line_alignment a ON a.id=m.alignment_id
+    WHERE m.canonical_line_id=? AND a.collection_code=? LIMIT 1`);
+  const addAlignment = db.prepare(`INSERT INTO tggsp_line_alignment (id, collection_code, section_id, subsection_id, section_order, subsection_order,
+    provider_line_order, text_unit_id, anchor_line_id, reference_gurmukhi, tggsp_transliteration, literal_translation_en, literal_translation_pa,
+    translation_scope, mapping_status) VALUES (?,?,?,?,?,?,?,?,?,?,'','','','none','linked_inside_passage_span')`);
+  const addMember = db.prepare('INSERT OR IGNORE INTO tggsp_line_member (alignment_id, canonical_line_id, member_order, is_anchor) VALUES (?,?,0,0)');
+  let linked = 0;
+  for (const passage of db.prepare(`SELECT collection_code c, section_id s, subsection_id u, section_order so, subsection_order uo
+      FROM tggsp_line_alignment WHERE translation_scope='passage'`).all()) {
+    const at = memberIds.all(passage.c, passage.s, passage.u).map(row => position.get(row.id)).filter(index => index !== undefined).sort((a, b) => a - b);
+    if (!at.length) continue;
+    const first = at[0], last = at.at(-1), have = new Set(at);
+    if (last - first + 1 <= at.length || last - first >= 80) continue;
+    for (let index = first; index <= last; index += 1) {
+      const line = ordered[index];
+      if (have.has(index) || inCollection.get(line.id, passage.c)) continue;
+      const id = `tggsp:${passage.c}:${passage.s}:${passage.u}:linked:${line.id}`;
+      addAlignment.run(id, passage.c, passage.s, passage.u, passage.so, passage.uo, 9000 + index - first, line.text_unit_id, line.id, line.gurmukhi);
+      addMember.run(id, line.id);
+      linked += 1;
+    }
+  }
+  return linked;
+}
+
 export function dividePassages(db, layer) {
   const label = layer?.label ?? 'TGGSP';
   const headingEnglish = new Map((layer?.headings ?? []).map(row => [form(row.gurmukhi), houseStyle(row.english)]));
@@ -244,6 +279,9 @@ export function dividePassages(db, layer) {
   const ownerPassage = db.prepare(`SELECT 1 FROM owner_line_text WHERE passage_key=? AND kind='line' LIMIT 1`);
   const insert = db.prepare(`INSERT OR REPLACE INTO owner_line_text
     (canonical_line_id, english, transliteration, kind, origin, passage_key, label, group_anchor_id, group_size, basis) VALUES (?,?,'','line',?,?,?,?,?,?)`);
+
+  // A line the owner has settled is never rewritten here, whichever passage is being divided.
+  const settledByOwner = new Set(db.prepare(`SELECT canonical_line_id AS id FROM owner_line_text WHERE kind='line' AND basis='owner'`).all().map(row => row.id));
 
   for (const passage of passages) {
     const key = `${passage.c}:${passage.s}:${passage.u}`;
@@ -282,7 +320,7 @@ export function dividePassages(db, layer) {
       report.review.push({ passage: key, ang: lines[0].ang, lines: lines.length, englishLines: sentences.length, reason: 'verse numbers could not be reconciled' });
       continue;
     }
-    for (const row of plan) insert.run(row.line.id, row.english ?? '', row.origin, key, label, row.anchor, row.size, basis);
+    for (const row of plan) if (!settledByOwner.has(row.line.id)) insert.run(row.line.id, row.english ?? '', row.origin, key, label, row.anchor, row.size, basis);
     if (basis === 'confirmed') { report.dividedConfirmed += 1; report.linesConfirmed += plan.length; }
     else { report.dividedProposed += 1; report.linesProposed += plan.length; }
   }
