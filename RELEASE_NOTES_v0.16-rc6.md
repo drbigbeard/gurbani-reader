@@ -19,3 +19,7 @@
 - **Smaller fixes.** Opening an empty Ang moves to the next Ang that has text; tapping a line opens its actions in Read as well as Study; "Load more" disappears when a Raag list is complete; search hits on a whole Shabad open the Shabad rather than a wrong line.
 
 Not yet tested on a phone: the Android listener, the install check and the deletion of old databases.
+
+## Android signing key
+
+The key that signed RC5 was held only in a GitHub build cache and was lost. RC6 is signed with a new permanent key, held as GitHub secrets and on the owner's Mac. RC6 therefore cannot install over RC5 (export a backup, uninstall, install, restore). Every build from RC6 onwards carries the same certificate and updates in place; the build fails if it does not.
