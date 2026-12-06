@@ -49,8 +49,8 @@ assert(html.includes('viewport-fit=cover'), 'Edge-to-edge iPhone safe-area viewp
 assert(css.includes('env(safe-area-inset-top)'), 'Top safe-area handling is missing.');
 assert(css.includes('env(safe-area-inset-bottom)'), 'Bottom safe-area handling is missing.');
 
-const sourceDatabase = resolve(root, 'public/assets/databases/gurbani_reader_v10SQLite.db');
-const bundledDatabase = resolve(root, 'ios/App/App/public/assets/databases/gurbani_reader_v10SQLite.db');
+const sourceDatabase = resolve(root, 'public/assets/databases/gurbani_reader_v11SQLite.db');
+const bundledDatabase = resolve(root, 'ios/App/App/public/assets/databases/gurbani_reader_v11SQLite.db');
 assert(existsSync(sourceDatabase), 'Prepared v10 SQLite database is missing.');
 assert(existsSync(bundledDatabase), 'The v10 SQLite database was not copied into the iOS bundle. Run npm run ios:prepare.');
 assert(statSync(sourceDatabase).size === statSync(bundledDatabase).size, 'Bundled iOS database does not match the prepared source database.');

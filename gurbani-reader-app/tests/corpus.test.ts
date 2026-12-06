@@ -10,7 +10,7 @@ import {
   normalizeGurmukhi,
 } from '../src/lib/search-core.ts';
 
-const path = process.env.GURBANI_DB ?? 'public/assets/databases/gurbani_reader_v10SQLite.db';
+const path = process.env.GURBANI_DB ?? 'public/assets/databases/gurbani_reader_v11SQLite.db';
 const skip = existsSync(path) ? false : `no database at ${path}`;
 const db = skip ? null : new DatabaseSync(path, { readOnly: true });
 const ANG_ORDER = 'ORDER BY line_order, CAST(upstream_id AS INTEGER), id';

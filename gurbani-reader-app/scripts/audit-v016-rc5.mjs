@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const root = new URL('../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
 const db = new DatabaseSync(
-  new URL('public/assets/databases/gurbani_reader_v10SQLite.db', root).pathname,
+  new URL('public/assets/databases/gurbani_reader_v11SQLite.db', root).pathname,
   { readOnly: true },
 );
 const assert = (condition, message) => {
@@ -15,7 +15,7 @@ const assert = (condition, message) => {
 const scalar = sql => db.prepare(sql).get()?.count ?? 0;
 
 assert(
-  db.prepare("SELECT value FROM metadata WHERE key='schema_release'").get()?.value === 'v10',
+  db.prepare("SELECT value FROM metadata WHERE key='schema_release'").get()?.value === 'v11',
   'RC5 v10 reading database is installed',
 );
 assert(

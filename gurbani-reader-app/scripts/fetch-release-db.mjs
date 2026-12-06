@@ -14,9 +14,9 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 
 export const RELEASE_DB = {
-  url: 'https://github.com/drbigbeard/gurbani-reader/releases/download/corpus-v10-rc5/gurbani_reader_v10SQLite.db.gz',
-  archiveSha256: '6424fd4b2f6b476daec536cbe7369a57de0fa7a3f16be712c0927a1355dc3a98',
-  databaseSha256: 'd6f9f2dcd6b6068c8a4c02b31d5f56c7f2647b95434776674806b93d66689db3',
+  url: 'https://github.com/drbigbeard/gurbani-reader/releases/download/corpus-v11-2026-12/gurbani_reader_v11SQLite.db.gz',
+  archiveSha256: '4812f4bb57f0da5522c59b4a89e47e7dae5455983ea1d74c5749b95500d67f3f',
+  databaseSha256: 'b9f3ae57828670e2f7a8b3049f222fee76abee77fa6d4bb43bd5575ca1b86557',
 };
 
 export async function sha256File(path) {
@@ -59,6 +59,6 @@ export async function installReleaseDatabase(outputPath, source = RELEASE_DB, ar
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${resolve(process.argv[1])}`).href) {
-  const target = process.argv[2] ?? 'public/assets/databases/gurbani_reader_v10SQLite.db';
+  const target = process.argv[2] ?? 'public/assets/databases/gurbani_reader_v11SQLite.db';
   console.log(JSON.stringify(await installReleaseDatabase(target), null, 2));
 }

@@ -35,6 +35,7 @@ import type {
   SearchHistoryEntry,
 } from "./lib/persistence";
 import { scoreSearchCandidate } from "./lib/search-core";
+import { heardConfidence, identifyHeard } from "./lib/heard-match";
 import {
   activeVoiceRoute,
   listenForSearch,
@@ -2878,6 +2879,9 @@ function IdentifyKeertan({
   const [heard, setHeard] = useState<string[]>([]);
   const [results, setResults] = useState<CorpusSearchResponse["results"]>([]);
   const [error, setError] = useState("");
+  const [strength, setStrength] = useState<
+    Record<string, "strong" | "likely" | "possible">
+  >({});
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   useEffect(
     () => () => {
@@ -2901,31 +2905,30 @@ function IdentifyKeertan({
         maxDurationMs: 12_000,
         source,
       });
-      const responses = [];
-      for (const transcript of alternatives)
-        responses.push(
-          await corpusGateway.searchCorpus(
-            transcript,
-            defaultSearchFilters,
-            20,
-            "auto",
-          ),
-        );
-      const seen = new Set<string>();
-      const matches = responses
-        .flatMap((response) => response.results)
-        .sort(
-          (left, right) => (right.searchScore ?? 0) - (left.searchScore ?? 0),
-        )
-        .filter(
-          (row) =>
-            row.resultType === "sabad" &&
-            row.textUnitId &&
-            (!seen.has(row.textUnitId)
-              ? (seen.add(row.textUnitId), true)
-              : false),
-        )
-        .slice(0, 5);
+      // Sung Gurbani repeats phrases and runs across line breaks, so each transcript
+      // is searched as short overlapping windows and the Shabads are ranked by agreement.
+      const ranked = await identifyHeard(
+        alternatives,
+        async (window) =>
+          (
+            await corpusGateway.searchCorpus(
+              window,
+              defaultSearchFilters,
+              20,
+              "auto",
+            )
+          ).results,
+        5,
+      );
+      const matches = ranked.map((candidate) => candidate.best);
+      setStrength(
+        Object.fromEntries(
+          ranked.map((candidate, index) => [
+            candidate.textUnitId,
+            heardConfidence(candidate, ranked[index === 0 ? 1 : 0]),
+          ]),
+        ),
+      );
       setHeard(alternatives);
       setResults(matches);
       notify(`Recognition route: ${activeVoiceRoute()}.`);
@@ -3009,7 +3012,12 @@ function IdentifyKeertan({
             }
           >
             <span className="gurmukhi">{row.gurmukhi}</span>
-            <small>{row.subtitle}</small>
+            <small>
+              {row.subtitle}
+              {row.textUnitId && strength[row.textUnitId]
+                ? ` · ${{ strong: "Strong match", likely: "Likely match", possible: "Possible match" }[strength[row.textUnitId]]}`
+                : ""}
+            </small>
           </button>
         ))}
       </div>

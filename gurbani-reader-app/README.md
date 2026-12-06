@@ -30,7 +30,7 @@ The generated Capacitor projects are included in `android/` and `ios/`. Builds i
 
 ```bash
 npm ci
-npm run corpus:install-release   # downloads and verifies gurbani_reader_v10SQLite.db
+npm run corpus:install-release   # downloads and verifies gurbani_reader_v11SQLite.db
 npm test
 npm run audit:rc
 npm run build:native
