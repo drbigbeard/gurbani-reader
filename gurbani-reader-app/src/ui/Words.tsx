@@ -11,7 +11,7 @@ import { baniEntries, fold, GURMUKHI_LETTERS, type BaniEntry } from './data';
 import { PagedFoot, usePaged } from './paged';
 import { placeWithSource } from './Search';
 import { useStore } from './store';
-import { cleanWord } from './WordSheet';
+import { cleanWord, WordDetail } from './WordSheet';
 
 const SOURCES: Array<[string, WordScope]> = [
   ['Everything', {}],
@@ -136,7 +136,8 @@ export function Word({ word, scope: firstScope, scopeLabel }: { word: string; sc
             {meaning === null && <p className="muted small">The dictionary in this app has no entry for this word yet.</p>}
             {meaning?.meaningEn && <p>{meaning.meaningEn}</p>}
             {meaning?.meaningPa && <p className="g" lang="pa-Guru" style={{ fontSize: 17 }}>{meaning.meaningPa}</p>}
-            {meaning && (meaning.grammarEn || meaning.etymologyEn) && <p className="small muted">{[meaning.grammarEn, meaning.etymologyEn].filter(Boolean).join(' · ')}</p>}
+            {meaning && <WordDetail meaning={meaning} />}
+            {meaning?.relatedForm && <p className="small muted">From a related form: <span className="g" lang="pa-Guru">{meaning.relatedForm}</span>. The dictionary has no entry for this exact spelling.</p>}
             {meaning && <p className="small muted">Meaning from The Guru Granth Sahib Project's dictionary. A word can mean different things in different lines.</p>}
           </div>
           <ScopeChips scope={scope} label={label} set={(next, name) => { setScope(next); setLabel(name); }} />

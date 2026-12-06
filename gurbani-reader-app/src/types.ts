@@ -356,6 +356,8 @@ export interface WordMeaning {
   etymologyPa: string;
   /** True when the entry was written for the very line the word was tapped in. */
   forThisLine: boolean;
+  /** Set when the exact spelling has no entry and this related form's entry is shown instead. */
+  relatedForm?: string;
 }
 export interface LineSummary {
   id: string;

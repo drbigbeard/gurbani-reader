@@ -89,13 +89,21 @@ assert(Object.keys(example.banis).length === 0, 'the example file carries no tra
 const workflow = read('../.github/workflows/android-debug.yml');
 assert(!workflow.includes('VITE_OWNER_BUILD'), 'the public Android build never sets the owner flag');
 
+// ---- beta 2: the owner's notes on Home, Read and word meanings ----
+const readPlace = read('src/ui/Read.tsx');
+assert(readPlace.includes('Ang 1 to 1,430') && readPlace.includes('Vaar 1 to 40'), 'Read says how many Angs and Vaars there are');
+assert(read('src/ui/Home.tsx').includes('Continue reading'), 'Home has the Continue reading block');
+const wordForms = read('src/lib/word-forms.ts');
+assert(wordForms.includes('exact.has(form)'), 'an exact dictionary entry is used before a related form');
+assert(read('src/ui/WordSheet.tsx').includes('related form'), 'a meaning taken from a related form is labelled');
+
 // ---- one version everywhere ----
 const version = JSON.parse(read('package.json')).version;
 const gradle = read('android/app/build.gradle');
 const versionName = gradle.match(/versionName "([^"]+)"/)?.[1];
 const versionCode = Number(gradle.match(/versionCode (\d+)/)?.[1]);
 assert(versionName === version, `Android version name (${versionName}) matches package.json (${version})`);
-assert(versionCode >= 28, `Android version code ${versionCode} installs over 27`);
+assert(versionCode >= 29, `Android version code ${versionCode} installs over 28`);
 assert(workflow.includes(`Shabad-Sojhi-v${version}-Android.apk`), 'the build workflow names the APK after this version');
 assert(read('scripts/fetch-release-db.mjs').includes('gurbani_reader_v15SQLite.db'), 'the build installs reading database v15');
 assert(read('src/lib/mobile-schema.ts').includes("'gurbani_reader_v15'"), 'the app opens reading database v15');

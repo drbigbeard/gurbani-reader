@@ -249,3 +249,22 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 1px
 a { color: var(--accent); }
 
 .anginput .pbtn { white-space: nowrap; }
+
+.worddetail { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 15px; text-align: left; }
+.worddetail dt { color: var(--muted); }
+.worddetail dd { margin: 0; }
+
+/* Home: the reading block sits straight under the search line, in type large enough to read. */
+.homeblock { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px 0 4px; border-top: 1px solid var(--line); width: 100%; text-align: center; margin-top: 6px; }
+.homeblock .lab { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.homeblock .g { font-size: 24px; color: var(--ink); text-wrap: balance; }
+.homeblock .meta { font-size: 16px; color: var(--muted); }
+.homeblock .pbtn { margin-top: 8px; min-width: 180px; }
+/* Read: every row the same size; Ang and Vaar carry their range and a small box. */
+.readrow { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 72px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.readrow .words { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.readrow .name { font-size: 18px; font-weight: 600; }
+.readrow .meta { font-size: 15px; color: var(--muted); }
+.readrow input { width: 68px; min-height: 44px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); font-size: 17px; text-align: center; outline: none; flex: none; }
+.readrow input:focus { border-color: var(--accent); }
+.readrow .pbtn { min-height: 44px; padding: 0 14px; font-size: 15px; flex: none; }

@@ -16,6 +16,16 @@ export interface Tapped {
   word: string;
 }
 
+/** Grammar and etymology, each named and in text large enough to read. */
+export function WordDetail({ meaning }: { meaning: WordMeaning }) {
+  return (
+    <dl className="worddetail">
+      {meaning.grammarEn && <><dt>Grammar</dt><dd>{meaning.grammarEn}</dd></>}
+      {meaning.etymologyEn && <><dt>Etymology</dt><dd>{meaning.etymologyEn}</dd></>}
+    </dl>
+  );
+}
+
 export const cleanWord = (text: string) => (text.normalize('NFC').match(/[\p{L}\p{M}]+/u)?.[0] ?? '');
 
 export interface ScopeChoice {
@@ -81,8 +91,10 @@ export function WordSheet({ tapped, close, baniId, baniLabel, inShabad }: { tapp
             <>
               {meaning.meaningEn && <p>{meaning.meaningEn}</p>}
               {meaning.meaningPa && <p className="g pa" lang="pa-Guru">{meaning.meaningPa}</p>}
-              {(meaning.grammarEn || meaning.etymologyEn) && <p className="small muted">{[meaning.grammarEn, meaning.etymologyEn].filter(Boolean).join(' · ')}</p>}
-              {!meaning.forThisLine && <p className="small muted">This is its meaning in another line; here it may differ.</p>}
+              <WordDetail meaning={meaning} />
+              {meaning.relatedForm
+                ? <p className="small muted">From a related form: <span className="g" lang="pa-Guru">{meaning.relatedForm}</span>. The dictionary has no entry for this exact spelling.</p>
+                : !meaning.forThisLine && <p className="small muted">This is its meaning in another line; here it may differ.</p>}
             </>
           )}
           <div className="count">

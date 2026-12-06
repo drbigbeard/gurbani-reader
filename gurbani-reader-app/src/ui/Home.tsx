@@ -18,20 +18,22 @@ export function Home() {
         <button className="field" onClick={() => router.push({ name: 'search' })}>
           <Icon name="search" /><span>Search, in any spelling</span>
         </button>
-        <div className="grow" />
-        <button
-          className="card"
-          onClick={() => place
-            ? router.push({ name: 'reader', kind: place.kind, id: place.id, lineId: place.lineId })
-            : router.push({ name: 'reader', kind: 'bani', id: 'bani:banidb:2' })}
-        >
+        <div className="homeblock">
           <span className="lab">{place ? 'Continue reading' : 'Begin reading'}</span>
-          <span className="g" lang="pa-Guru">{place ? place.title : 'ਜਪੁਜੀ ਸਾਹਿਬ'}</span>
+          <span className="g" lang="pa-Guru">{place ? tidyGurmukhi(place.title) : 'ਜਪੁਜੀ ਸਾਹਿਬ'}</span>
           <span className="meta">{place ? [place.subtitle, place.fraction > 0.01 ? `${Math.round(place.fraction * 100)}% read` : ''].filter(Boolean).join(' · ') : 'Jap Ji Sahib'}</span>
-        </button>
+          <button
+            className="pbtn main"
+            onClick={() => place
+              ? router.push({ name: 'reader', kind: place.kind, id: place.id, lineId: place.lineId })
+              : router.push({ name: 'reader', kind: 'bani', id: 'bani:banidb:2' })}
+          >
+            {place ? 'Continue' : 'Open'}
+          </button>
+        </div>
         {heard && (
-          <button className="card" onClick={() => router.push({ name: 'heard', unitId: heard.textUnitId, lineId: heard.lineId, heardText: heard.heardText })}>
-            <span className="lab">Heard {timeAgo(heard.at)}</span>
+          <button className="homeblock" onClick={() => router.push({ name: 'heard', unitId: heard.textUnitId, lineId: heard.lineId, heardText: heard.heardText })}>
+            <span className="lab">Last heard · {timeAgo(heard.at)}</span>
             <span className="g" lang="pa-Guru">{tidyGurmukhi(heard.gurmukhi)}</span>
             <span className="meta">{heard.where}</span>
           </button>

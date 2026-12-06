@@ -84,17 +84,17 @@ jobs:
           test -f "$RUNNER_TEMP/shabad-sojhi-android.jks"
           "$ZIPALIGN" -P 16 -f 4 \
             android/app/build/outputs/apk/debug/app-debug.apk \
-            Shabad-Sojhi-v0.17.0-beta.1-aligned.apk
+            Shabad-Sojhi-v0.17.0-beta.2-aligned.apk
           "$APKSIGNER" sign \
             --ks "$RUNNER_TEMP/shabad-sojhi-android.jks" \
             --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
             --key-pass env:ANDROID_KEY_PASSWORD \
-            --out Shabad-Sojhi-v0.17.0-beta.1-Android.apk \
-            Shabad-Sojhi-v0.17.0-beta.1-aligned.apk
+            --out Shabad-Sojhi-v0.17.0-beta.2-Android.apk \
+            Shabad-Sojhi-v0.17.0-beta.2-aligned.apk
           rm -f "$RUNNER_TEMP/shabad-sojhi-android.jks"
-          "$ZIPALIGN" -c -P 16 -v 4 Shabad-Sojhi-v0.17.0-beta.1-Android.apk
-          "$APKSIGNER" verify --verbose --print-certs Shabad-Sojhi-v0.17.0-beta.1-Android.apk | tee signing.txt
+          "$ZIPALIGN" -c -P 16 -v 4 Shabad-Sojhi-v0.17.0-beta.2-Android.apk
+          "$APKSIGNER" verify --verbose --print-certs Shabad-Sojhi-v0.17.0-beta.2-Android.apk | tee signing.txt
           # Every build must carry the same certificate, or phones cannot update in place.
           grep -qi "certificate SHA-256 digest: $EXPECTED_CERT_SHA256" signing.txt || {
             echo "::error::The APK is not signed with the permanent Shabad Sojhi key."
@@ -102,14 +102,14 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: Shabad-Sojhi-v0.17.0-beta.1-Android
-          path: gurbani-reader-app/Shabad-Sojhi-v0.17.0-beta.1-Android.apk
+          name: Shabad-Sojhi-v0.17.0-beta.2-Android
+          path: gurbani-reader-app/Shabad-Sojhi-v0.17.0-beta.2-Android.apk
           if-no-files-found: error
       - name: Publish installable APK
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: v0.17.0-beta.1
+          TAG: v0.17.0-beta.2
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "Shabad Sojhi 0.17 beta 1 (redesign)" --notes-file RELEASE_NOTES_v0.17-beta1.md
-          gh release upload "$TAG" Shabad-Sojhi-v0.17.0-beta.1-Android.apk --clobber
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "Shabad Sojhi 0.17 beta 2 (redesign)" --notes-file RELEASE_NOTES_v0.17-beta2.md
+          gh release upload "$TAG" Shabad-Sojhi-v0.17.0-beta.2-Android.apk --clobber

@@ -1,4 +1,5 @@
 import { Capacitor } from "@capacitor/core";
+import { relatedHeadwords } from "./word-forms";
 import { wordScopeSql } from "./word-scope";
 export { wordScopeSql };
 import {
@@ -1567,8 +1568,20 @@ export class MobileCorpusGateway {
       [form],
     );
     if (elsewhere.values?.length) return shape(elsewhere.values[0] as DatabaseRow, false);
-    return null;
+    // No entry for this exact spelling: the closest is the same word in another case.
+    this.relatedLookup ??= db
+      .query(`SELECT headword, COUNT(*) AS uses FROM tggsp_line_term GROUP BY headword`)
+      .then(result => relatedHeadwords((result.values ?? []).map(row => ({ headword: String(row.headword), uses: numberValue(row.uses) }))));
+    const related = (await this.relatedLookup)(form);
+    if (!related || related === form) return null;
+    const entry = await db.query(
+      `SELECT ${columns}, COUNT(*) AS uses FROM tggsp_line_term WHERE headword = ?
+       GROUP BY meaning_en, meaning_pa ORDER BY uses DESC LIMIT 1`,
+      [related],
+    );
+    return entry.values?.length ? { ...shape(entry.values[0] as DatabaseRow, false), relatedForm: related } : null;
   }
+  private relatedLookup: Promise<(word: string) => string | null> | null = null;
 
   /** The written forms that occur most often, within one source or one Bani. */
   async rankedWords(scope: WordScope = {}, letter = "", limit = 100, offset = 0): Promise<FrequencyPage> {
