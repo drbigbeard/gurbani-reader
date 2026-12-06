@@ -61,6 +61,9 @@ previous = json.load(open(out_path, encoding='utf-8')) if os.path.exists(out_pat
 have = {row['canonicalLineId'] for row in lines if row['english']}
 carried = [row for row in previous.get('lines', []) if 'review' in row and row['canonicalLineId'] not in have]
 lines += carried
+# Heading wording the owner ruled on outside the workbook is kept the same way.
+named = {row['gurmukhi'] for row in headings}
+headings += [row for row in previous.get('headings', []) if 'ruling' in row and row['gurmukhi'] not in named]
 
 layer = {
     'about': 'Owner layer for TGGSP text in Shabad Sojhi. Applied after every TGGSP refresh; owner text wins.',

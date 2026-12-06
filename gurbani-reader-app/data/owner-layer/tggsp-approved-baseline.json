@@ -257,6 +257,10 @@
    "fingerprint": "3a2323ad712442c7b5081ce5",
    "approved": "2026-12-06"
   },
+  "AKV:288:1196": {
+   "fingerprint": "c3127e7758a89ca5f9b98f10",
+   "approved": "2026-12-06"
+  },
   "AKV:288:1197": {
    "fingerprint": "85cfb16d57c3531cfe3d8212",
    "approved": "2026-12-06"
@@ -525,6 +529,10 @@
    "fingerprint": "a3bd2aab995ebf2d8b3da963",
    "approved": "2026-12-06"
   },
+  "BBRJ:1569:7553": {
+   "fingerprint": "094258a48819c0e109ddc749",
+   "approved": "2026-12-06"
+  },
   "BBSA:1117:3979": {
    "fingerprint": "34b81e0918361c9705656f7f",
    "approved": "2026-12-06"
@@ -535,6 +543,10 @@
   },
   "BSFJ:1358:6103": {
    "fingerprint": "97ceb46ba83090dde4178e91",
+   "approved": "2026-12-06"
+  },
+  "CBLE:1106:3934": {
+   "fingerprint": "9f3abd7685d978fe09ddd7fa",
    "approved": "2026-12-06"
   },
   "DM9:569:2075": {
@@ -555,6 +567,10 @@
   },
   "GM9:704:2538": {
    "fingerprint": "eb610eef674888e07cee4362",
+   "approved": "2026-12-06"
+  },
+  "GM9:704:2539": {
+   "fingerprint": "d71c5d92c3d4e1dcd23e77b3",
    "approved": "2026-12-06"
   },
   "GM9:704:2540": {
@@ -581,12 +597,20 @@
    "fingerprint": "3c821fe211070558d0937165",
    "approved": "2026-12-06"
   },
+  "GM9:704:2556": {
+   "fingerprint": "a510b0da4c697d892197ecab",
+   "approved": "2026-12-06"
+  },
   "GSukh:589:2116": {
    "fingerprint": "a0499c29f29dfcdea9238b60",
    "approved": "2026-12-06"
   },
   "GSukh:589:2117": {
    "fingerprint": "9e19b76ce5644011c0dc4228",
+   "approved": "2026-12-06"
+  },
+  "GSukh:589:2118": {
+   "fingerprint": "dc318770342bbd173c890c6e",
    "approved": "2026-12-06"
   },
   "GSukh:589:2119": {
@@ -603,6 +627,10 @@
   },
   "GSukh:589:2122": {
    "fingerprint": "538946f89e77b810df7cbfdc",
+   "approved": "2026-12-06"
+  },
+  "GSukh:589:2123": {
+   "fingerprint": "5b7297352d8fc519cfe2f3c7",
    "approved": "2026-12-06"
   },
   "GSukh:589:2124": {
@@ -637,8 +665,56 @@
    "fingerprint": "0eccba21350a5d5384872260",
    "approved": "2026-12-06"
   },
+  "HSC:1626:7896": {
+   "fingerprint": "63acfab660637377e97f5601",
+   "approved": "2026-12-06"
+  },
+  "HSC:1626:7899": {
+   "fingerprint": "6bcfe6f232804c46f758085e",
+   "approved": "2026-12-06"
+  },
   "JJS:958:3450": {
    "fingerprint": "d5be3d2b64e7de1ed0684797",
+   "approved": "2026-12-06"
+  },
+  "JKVM:1477:7155": {
+   "fingerprint": "098502603f56869e5c8800ea",
+   "approved": "2026-12-06"
+  },
+  "JKVM:1480:7169": {
+   "fingerprint": "1a85f4642af0614d8cefe2cc",
+   "approved": "2026-12-06"
+  },
+  "JKVM:1483:7181": {
+   "fingerprint": "424357656fab196ba5d776dc",
+   "approved": "2026-12-06"
+  },
+  "JKVM:1490:7207": {
+   "fingerprint": "46a5d8d465dd29339455e9c9",
+   "approved": "2026-12-06"
+  },
+  "JKVM:1490:7208": {
+   "fingerprint": "715dc6fef97a03c716f815a4",
+   "approved": "2026-12-06"
+  },
+  "JKVM:1490:7209": {
+   "fingerprint": "f773919e1413252b964de44c",
+   "approved": "2026-12-06"
+  },
+  "JKVM:1491:7212": {
+   "fingerprint": "7abc86b35fb5e17f27226857",
+   "approved": "2026-12-06"
+  },
+  "JKVM:1492:7215": {
+   "fingerprint": "71e3829570efcf38511028c5",
+   "approved": "2026-12-06"
+  },
+  "JKVM:1492:7216": {
+   "fingerprint": "de86aea8b7832aa4c08c1455",
+   "approved": "2026-12-06"
+  },
+  "JKVM:1492:7217": {
+   "fingerprint": "ac6eeae3ea6295c8ef97b12d",
    "approved": "2026-12-06"
   },
   "Pahare:693:2404": {
@@ -653,12 +729,20 @@
    "fingerprint": "b789af0d44ddcce405557582",
    "approved": "2026-12-06"
   },
+  "RAM1P:1121:4000": {
+   "fingerprint": "1f076c33624f00f6ef72d982",
+   "approved": "2026-12-06"
+  },
   "RGM9:620:2210": {
    "fingerprint": "ab5f5d07cef4ff648bc607dc",
    "approved": "2026-12-06"
   },
   "RKV:726:2635": {
    "fingerprint": "8c4a48ee32571a7b040c717a",
+   "approved": "2026-12-06"
+  },
+  "SalokMahala9:366:1557": {
+   "fingerprint": "cde40fbeab0aa531071773b7",
    "approved": "2026-12-06"
   },
   "SarangM9:573:2083": {
@@ -669,12 +753,20 @@
    "fingerprint": "55ec8e7bafc499874a23f47b",
    "approved": "2026-12-06"
   },
+  "SMCK:1228:5691": {
+   "fingerprint": "77548a4e9303fed0c19c4566",
+   "approved": "2026-12-06"
+  },
   "Sohila:315:1273": {
    "fingerprint": "38dbc16691d1707ef005802d",
    "approved": "2026-12-06"
   },
   "Sohila:316:1275": {
    "fingerprint": "856c09fe65ca2394ae2f60fd",
+   "approved": "2026-12-06"
+  },
+  "Sohila:318:1279": {
+   "fingerprint": "ec5234781059bf4cd6487a07",
    "approved": "2026-12-06"
   },
   "SPurkhu:440:1757": {
@@ -711,6 +803,14 @@
   },
   "SSKTI:705:2559": {
    "fingerprint": "aed2112da75067a865a77f1a",
+   "approved": "2026-12-06"
+  },
+  "SSKTI:708:2565": {
+   "fingerprint": "b2cd323c4e3b7668db81e93d",
+   "approved": "2026-12-06"
+  },
+  "SSMI:1577:7595": {
+   "fingerprint": "109ba86864a1ddb2fbf56a71",
    "approved": "2026-12-06"
   },
   "Suchaji:306:1249": {

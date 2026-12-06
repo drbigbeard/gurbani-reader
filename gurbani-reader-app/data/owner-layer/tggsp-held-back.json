@@ -1,0 +1,144 @@
+{
+  "about": "TGGSP passages whose captured English is an unfinished working draft. Owner’s decision of 2026-12-06: from the compositions TGGSP has not yet published, add only the passages whose English is clean; hold the rest back. A passage listed here is shown without TGGSP English. Remove an entry only on the owner’s word, or when a new capture brings a finished translation.",
+  "decided": "2026-12-06",
+  "passages": {
+    "BAM5:1342:6059": "an editor’s note stands where the translation should be",
+    "BBDJ:1571:7557": "several successive drafts of the translation, with editors’ queries",
+    "BBDJ:1571:7558": "several successive drafts of the translation, with editors’ queries",
+    "BBDJ:1571:7559": "several successive drafts of the translation, with editors’ queries",
+    "BBDJ:1572:7561": "several successive drafts of the translation, with editors’ queries",
+    "BBRJ:1563:7525": "a word list sits inside one line and two lines run together",
+    "BBRJ:1563:7526": "a word list sits inside one line; lines run together",
+    "BBRJ:1566:7541": "an editor’s note stands where the translation should be",
+    "BBRJ:1566:7543": "an editor’s note stands where the translation should be",
+    "BBRJ:1567:7547": "word meanings are mixed into the translation; five lines have no translation; ends in an editor’s note",
+    "BBRJ:1567:7548": "page markup has leaked into one sentence; “mmy”; lines run together",
+    "BBRJ:1601:7756": "an editor’s note and one sentence for nine lines",
+    "HSC:1607:7787": "the English is a different article, with damaged characters",
+    "HSC:1626:7900": "a web address stands where the translation should be",
+    "PM4:1464:7118": "word meanings are mixed into the translation and one line has no translation at all",
+    "SMCK:1228:5682": "an editor’s note stands where the translation should be",
+    "SMCK:1228:5683": "an editor’s note stands where the translation should be",
+    "SMCK:1228:5684": "an editor’s note stands where the translation should be"
+  },
+  "aboutTranslationLinesOnly": "Owner’s rulings of 2026-12-06 (later the same day). In these passages TGGSP’s capture gives, for each Gurbani line, a line of word meanings and then the line’s translation. Only the translation lines listed here are used; each is TGGSP’s own line, unchanged, and the build and the check both stop if one is not found word for word in the capture. In the three Maru Dakhne passages the heading sentences are left out instead, because the capture mistypes them (“bifth Embodiment”); the heading lines take the owner’s heading wording.",
+  "translationLinesOnly": {
+    "PM4:1464:7116": [
+      "In the fourth quarter of the night, (O) trader friend! Hari has brought the time of departure.",
+      "Having embraced the complete true Guru, serve (the Guru), (O) trader friend! The whole night is passing away.",
+      "Serve Hari every moment, do not delay at all; through which (you) will be steady for ages upon ages.",
+      "(You) will enjoy happiness with Hari forever; (you) will get rid of the sufferings of birth (and) death.",
+      "Do not know difference between the true Guru (and) the Master; (the Guru), having met/meeting whom, the devotion of/to Hari feels pleasing.",
+      "Nanak’s statement: In the fourth quarter, (O) being! The night of the devotees becomes fruitful.4.1.3."
+    ],
+    "PM4:1464:7117": [
+      "In the third quarter of the night, (O) trader friend! The mind became attached to the house (and) entanglement.",
+      "(The being) thinks of wealth, gathers/accumulates wealth; (O) trader friend! (The being) does not care for Hari , the Nam of Hari.",
+      "(The being) does not ever care for the Nam of Hari, Hari-Hari, which is helpful in the end.",
+      "This wealth, property, riches is/are false; (when the being) departed in the end, having left (everything), (the being) regrets.",
+      "Upon whom (Hari) bestows grace, (Hari) connects/unites the Guru (to that being) OR (that being) to the Guru; that (being) cares for Hari-Hari Nam.",
+      "Nanak’s statement: In the third quarter, (O) being! They go and meet Hari.3."
+    ],
+    "PM4:1464:7119": [
+      "( Rag ) Srirag, Fourth Embodiment .",
+      "In the first part of the night, (O) trader-friend! Hari placed (the being) in the womb.",
+      "(The being) meditates upon Hari, utters Hari, (O) trader friend! (The being) remembers Hari-Hari Nam .",
+      "(The being) recites, worships Hari-Hari Nam; in the (womb’s) fire, having recited Hari, (the being) stayed alive.",
+      "(When the being’s) birth happened outside (of the womb), (the being) appeared before (the mother and father); the mother (and) father became happy.",
+      "Whose thing (it) is, remember That (Hari), (O) being! OR Remember That (Hari) to whom (this) thing (belongs), (O) being! By doing reflection within the heart through the Guru .",
+      "Nanak’s statement: (O) being! In the first part, Hari can be recited, (if Hari Own-Self) bestows grace.1."
+    ],
+    "PM5:1465:7122": [
+      "In the fourth quarter of the night, (O) trader friend! That day has come near.",
+      "Through the Guru , you care for/remember Nam , (O) trader friend! (It) will be your friend in the Court.",
+      "Through the Guru, care for/remember Nam, (O) being! (It) will be (your) support in the end.",
+      "This attachment for Maya will not go with you, (you) have developed false love.",
+      "The entire night has passed in darkness; serve the Satguru (so that) the light may arise.",
+      "Nanak’s statement: (O) being! In the fourth quarter, that day has come near.4."
+    ],
+    "PM5:1465:7123": [
+      "In the third quarter of the night, (O) trader friend! The blind (and) ignorant (being) gathers/accumulates poison.",
+      "Due to attachment, (the being) is clung to son (and) wife, (O) trader friend! Due to the desire within, (the being) is greedy.",
+      "Due to the desire within, the being is greedy; That Prabhu does not come into the mind.",
+      "(The being) did not enter into/made the union with OR did not engage with/join the company of saintly beings; (the being) endures suffering for many births.",
+      "(The being) forgot Creator, the Master; not (even) for a moment, did the focus/loving connection develop.",
+      "Nanak’s statement: In the third quarter, (O) being! The blind (and) ignorant (being) gathers/accumulates poison.3."
+    ],
+    "PM5:1465:7124": [
+      "In the second quarter of the night, (O) trader friend! The prime (of) youth surges like waves.",
+      "(O) trader friend! (The being) does not recognize good (and) evil; the mind is intoxicated with pride.",
+      "The being does not recognize good (and) evil; a difficult path (lies) ahead.",
+      "(The being) never served the complete true Guru; (in the end), the cruel messengers of death came and stood over the head.",
+      "When Dharamraj will seize the insane (being), then what answer will (the being) give?",
+      "Nanak’s statement: In the second quarter, (O) being! The prime (of) youth surges like waves.2."
+    ],
+    "PM5:1465:7125": [
+      "( Rag ) Srirag, Fifth Embodiment .",
+      "In the first quarter of the night, (O) trader friend! ( Prabhu ) placed the body frame in the womb.",
+      "(Prabhu) developed (the complete) being in ten months, (O) trader friend! (The beings) earn deeds within the fixed (allotted) time.",
+      "(Within) the time fixed (by Prabhu), (the being) earned deeds; just as (the writ) received, inscribed from the Origin.",
+      "Mother, father, brother, son, wife; Prabhu yoked (the being) within them.",
+      "(Prabhu) Own-Self causes (the being) to perform deeds (and) good deeds; nothing is in the control of this being.",
+      "Nanak’s statement: In the first quarter, (O) being! (Prabhu) placed the body frame in the womb.1."
+    ],
+    "SMCK:1228:5686": [
+      "(Guru Ramdas) dwells in the pool of contentment; amrit-like essence falls from the tongue.",
+      "Meeting (him), peace arises; sin runs away from afar.",
+      "(He) has found the Ocean of happiness bestowed (by Guru Amardas); (he) does not become tired (while walking) on the path of Hari .",
+      "(His) armor (of) discipline, truth, contentment (and) good conduct does not break.",
+      "The Creator has created/established (him as) the genuine true Guru; (he) has played the musical instrument of praise in the world.",
+      "Kalya states: (O) Guru Ramdas! You have attained the fearless, eternal state.6."
+    ],
+    "SMCK:1228:5687": [
+      "(Guru Ramdas) has filled the empty (hearts), has found the limitless ( Hari ); has enshrined (Hari) in the heart.",
+      "(Guru Ramdas) has contemplated the (Supreme) Truth, (who is) the destroyer of suffering, the enlightener of inner-being, in the mind.",
+      "(Guru Ramdas) is always in joy, due to the love of Hari; own-self knows the essence of love.",
+      "Through the grace of the true Guru (Amardas), enjoys the love with sahaj (Supreme Being).",
+      "Through the grace of (Guru) Nanak, through the supreme intellect (bestowed) by (Guru) Angad, Guru Amardas has caused the Command to pervade.",
+      "Kalya states: (O) Guru Ramdas! You have attained immoveable, eternal state.5."
+    ],
+    "SMCK:1228:5688": [
+      "(Guru Ramdas has had) the experience, (his) uninterrupted connection has been fixed in a thought-free (state); philosopher’s stone has been found (to him), (and he has settled) in the house of sahaj .",
+      "Through the grace of the true Guru (Amardas), (he) has attained the supreme state; with devotion, with love, (he) has filled the storehouses.",
+      "(He) has erased birth (and) death, (and his) fear of death has fled; (his) consciousness has been attached to the pool of contentment.",
+      "Poet Kalya (signature): The son of Thakur Hardas, Guru Ramdas, has filled the empty (heart-)pools.4."
+    ],
+    "SMCK:1228:5689": [
+      "Due to the deep intellect of the true Guru (Amardas, and) the immaculate company of truth-inspiring sangat , the inner being (of Guru Ramdas) has become deep red with the color (of Hari ).",
+      "The mind has awakened, (and the heart-)lotus has illuminated through wisdom; the fearless, immaculate (Hari) has been found from the (heart-)home alone.",
+      "The compassionate true Guru (Amardas) has caused to affirm the Nam of Hari, through the grace of that, (Guru Ramdas) has brought the five (vices) under control.",
+      "Poet Kalya (signature): The son of Thakur Hardas, Guru Ramdas, has filled the empty (heart-)pools.3."
+    ],
+    "SMCK:1228:5690": [
+      "The flows of amrit ( Bani ), (which bestows) an eternal state, are erupting; (Guru Ramdas) is the ever-filled pool of amrit.",
+      "Those saints drink, take bath in the mind, (in) whose (fortune) performing service is (written) from the beginning.",
+      "(Guru Ramdas), having removed their fear, has given (them) a fearless state; (Guru Ramdas) has rescued (them) just with Sabad .",
+      "Poet Kalya (signature): The son of Thakur Hardas, Guru Ramdas, has filled the empty (heart-)pools.2."
+    ],
+    "SMCK:1228:5691": [
+      "Savaiye, of the fourth Embodiment .",
+      "1 creative and all-pervasive Supreme Being; through the grace of the true Guru .",
+      "With one mind, may (I) meditate upon the all-pervading Being, who is without the blemish (of Maya ). Through the grace of the Guru , may (I) always sing the virtues of (that) Hari .",
+      "(And) while singing the virtues, may bloom happen in (my) mind. (O) true Guru (Ramdas)! Fulfill the hope of (your) servant.",
+      "(Guru Ramdas), having served the true Guru (Amardas), has attained the supreme state. (Guru Ramdas) has meditated upon the indestructible, imperceptible (Hari).",
+      "By meeting that (Guru Ramdas), lethargy does not cling. Kalyasahar recites his virtues.",
+      "(I) recite the unblemished virtues of (Guru Ramdas), the supreme being among the beings, to whom amrit- Nam became revealed.",
+      "This (Guru Ramdas), having served the true Guru (Amardas), has received the essence of Sabad . (He) has enshrined the Nam of (Hari) in the heart, which is without the blemish (of Maya).",
+      "(Guru Ramdas) is the relisher of the Nam of Hari, the customer of the virtues of Gobind . (He) is the desirer of the Truth (Supreme Being and) the source of equality.",
+      "Poet Kalya (signature): The son of Thakur Hardas, Guru Ramdas, has filled the empty (heart-)pools.1."
+    ],
+    "MKVD:1495:7315": [
+      "Having risen at dawn (O) Beloved! I may see Your glimpse.",
+      "Kohl, necklaces, the taste of betel; without seeing (You), all tastes are worthless.3."
+    ],
+    "MKVD:1495:7316": [
+      "My love is with/for You; other loves are false, (I) have seen (it).",
+      "The clothes, foods are frightening, as long as (the glimpse) of the Beloved is not (attained).2."
+    ],
+    "MKVD:1495:7317": [
+      "1 creative and all-pervasive Supreme Being; through the grace of the true Guru.",
+      "You speak (to/with me, O) my Beloved friend! May (I) offer/give (my) head, having removed (it).",
+      "My eyes are longing; when may (I) see (Your) vision.1."
+    ]
+  }
+}

@@ -18,9 +18,9 @@ function fixture() {
     source: { url: 'unused', archiveSha256: sha(archive), databaseSha256: sha(database) } };
 }
 
-test('the pinned release is the v14 database (RC7 plus the approved passage review)', () => {
-  assert.equal(RELEASE_DB.databaseSha256, '3a6d823162ee337daba6a3ca932fbbd2f819e90548a316ba80edc2a1f900efbb');
-  assert.match(RELEASE_DB.url, /^https:\/\/github\.com\/drbigbeard\/gurbani-reader\/releases\/download\/corpus-v14-2026-12\//);
+test('the pinned release is the v15 database (every captured TGGSP passage placed)', () => {
+  assert.equal(RELEASE_DB.databaseSha256, 'd9aaf321c21bc14e6734c1c94683938a113b6606fc976fd894cf0cf0e918e917');
+  assert.match(RELEASE_DB.url, /^https:\/\/github\.com\/drbigbeard\/gurbani-reader\/releases\/download\/corpus-v15-2026-12\//);
 });
 
 test('a verified archive is installed, and a second run reuses it', async () => {

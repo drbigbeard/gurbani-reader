@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url);
-const db = new DatabaseSync(new URL('public/assets/databases/gurbani_reader_v14SQLite.db', root).pathname, { readOnly: true });
+const db = new DatabaseSync(new URL('public/assets/databases/gurbani_reader_v15SQLite.db', root).pathname, { readOnly: true });
 const rules = readFileSync(new URL('src/ui/rules.ts', root), 'utf8');
 const gateway = readFileSync(new URL('src/lib/mobile-gateway.ts', root), 'utf8');
 const assert = (condition, message) => {
@@ -12,7 +12,7 @@ const assert = (condition, message) => {
 };
 
 assert(
-  db.prepare("SELECT value FROM metadata WHERE key='schema_release'").get()?.value === 'v14',
+  db.prepare("SELECT value FROM metadata WHERE key='schema_release'").get()?.value === 'v15',
   'RC5 database schema is installed',
 );
 assert(
