@@ -19,7 +19,8 @@ export interface CorpusGateway {
   glossary(query: string, limit?: number): Promise<GlossaryResult[]>;
   getTextUnit(textUnitId: string): Promise<ShabadView>;
   contributorUnits(contributorId: string, sourceWorkId?: string, limit?: number, offset?: number): Promise<TextUnitSummary[]>;
-  searchCorpus(query: string, filters?: SearchFilters, limit?: number, mode?: SearchMode): Promise<CorpusSearchResponse>;
+  /** options.heard: the query is speech-recogniser text, so letters that sound alike are treated as the same. */
+  searchCorpus(query: string, filters?: SearchFilters, limit?: number, mode?: SearchMode, options?: { heard?: boolean }): Promise<CorpusSearchResponse>;
   concordance(gurmukhi: string, filters?: SearchFilters, limit?: number, offset?: number): Promise<ConcordancePage>;
   providerCoverage(): Promise<ProviderCoverage>;
   unmappedProviderAnalyses(limit?: number, offset?: number): Promise<ProviderAnalysis[]>;

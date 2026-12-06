@@ -37,7 +37,7 @@ import {
 import type { CorpusSearchResult } from "../types";
 import "./listen-proof.css";
 
-const BUILD = "stage 0 test build 1";
+const BUILD = "stage 0 test build 2";
 const STORE_KEY = "shabad-sojhi:stage0-listening-reports:v1";
 const KEEP = 30;
 
@@ -53,7 +53,7 @@ async function matchHeard(transcripts: string[]): Promise<Matched> {
   const ranked: HeardCandidate<CorpusSearchResult>[] = await identifyHeard(
     heard,
     async (window) =>
-      (await corpusGateway.searchCorpus(window, defaultSearchFilters, 20, "auto")).results,
+      (await corpusGateway.searchCorpus(window, defaultSearchFilters, 20, "auto", { heard: true })).results,
     5,
   );
   const candidates = ranked.map((candidate, index) => ({

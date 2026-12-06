@@ -39,31 +39,51 @@ export interface WindowOptions {
 }
 
 /**
+ * A transcript longer than this is never one line, so searching it whole cannot match and
+ * only uses up a search. (A 30-second listen once spent half its searches this way and
+ * showed nothing, although the right line was in it.)
+ */
+export const WHOLE_PHRASE_MAX_WORDS = 12;
+
+/** The whole transcript as one search, when it is short enough to be a single line. */
+export function wholePhrase(transcript: string): string | null {
+  const words = collapseRepeats(heardWords(transcript));
+  return words.length && words.length <= WHOLE_PHRASE_MAX_WORDS ? words.join(' ') : null;
+}
+
+/**
  * The searches to run for one transcript, most informative first: the whole phrase
- * (best when a single line was spoken), then overlapping windows across it.
+ * (when it is short enough to be a single spoken line), then overlapping windows across it.
  */
 export function heardWindows(transcript: string, options: WindowOptions = {}): string[] {
-  const { size = 4, stride = 2, max = 7 } = options;
+  const { size = 4, stride = 2, max = 15 } = options;
   const words = collapseRepeats(heardWords(transcript));
   if (!words.length) return [];
   const whole = words.join(' ');
   if (words.length <= size + 1) return [whole];
+  const leading = words.length <= WHOLE_PHRASE_MAX_WORDS ? [whole] : [];
   const starts: number[] = [];
   for (let start = 0; start + size <= words.length; start += stride) starts.push(start);
   if (starts.at(-1) !== words.length - size) starts.push(words.length - size);
   // Too many windows for the budget: keep them evenly spread across the transcript.
-  const budget = Math.max(1, max - 1);
+  const budget = Math.max(1, max - leading.length);
   const chosen = starts.length <= budget
     ? starts
     : Array.from({ length: budget }, (_, index) => starts[Math.round(index * (starts.length - 1) / (budget - 1 || 1))]);
   const windows = [...new Set(chosen)].map(start => words.slice(start, start + size).join(' '));
-  return [...new Set([whole, ...windows])];
+  return [...new Set([...leading, ...windows])];
 }
 
-/** The searches for several alternative transcripts of the same audio, without duplicates. */
-export function heardQueries(transcripts: string[], maxTotal = 10, options: WindowOptions = {}): string[] {
+/**
+ * The searches for several alternative transcripts of the same audio, without duplicates.
+ * The first transcript is the recogniser's best, so it is covered from end to end before
+ * the alternatives add the places where they heard something different.
+ */
+export function heardQueries(transcripts: string[], maxTotal = 16, options: WindowOptions = {}): string[] {
   const perTranscript = transcripts.map(transcript => heardWindows(transcript, options));
   const queries: string[] = [];
+  for (const query of perTranscript[0] ?? []) if (queries.length < maxTotal) queries.push(query);
+  perTranscript.shift();
   for (let position = 0; queries.length < maxTotal; position += 1) {
     let added = false;
     for (const windows of perTranscript) {
@@ -147,7 +167,7 @@ export async function identifyHeard<T extends HeardResultLike>(
   limit = 5,
 ): Promise<HeardCandidate<T>[]> {
   const queries = heardQueries(transcripts);
-  const wholePhrases = new Set(transcripts.map(transcript => heardWindows(transcript)[0]).filter(Boolean));
+  const wholePhrases = new Set(transcripts.map(wholePhrase).filter((phrase): phrase is string => Boolean(phrase)));
   const perWindow: T[][] = [];
   for (const query of queries.filter(query => wholePhrases.has(query))) perWindow.push(await search(query));
   const decisive = perWindow.some(results =>

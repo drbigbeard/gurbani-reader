@@ -2858,6 +2858,7 @@ function IdentifyKeertan({
               defaultSearchFilters,
               20,
               "auto",
+              { heard: true },
             )
           ).results,
         5,

@@ -44,7 +44,8 @@ export interface AndroidSummary {
   firstWordsMs: number | null;
   /** How it ended: the time ran out, the app asked it to stop, or it gave up. */
   ending: 'time-up' | 'stop-asked' | 'gave-up';
-  loudestDb: number | null;
+  /** Which of the phone's own sounds were silenced for the listen ('' when not attempted). */
+  silenced: string;
 }
 
 /** Turns the recogniser's timed events into the facts the report needs. */
@@ -57,8 +58,8 @@ export function summariseAndroidEvents(events: ProofEvent[]): AndroidSummary {
   let ending: AndroidSummary['ending'] = 'gave-up';
   let closingAt: number | null = null;
   let totalMs = 0;
-  let loudestDb: number | null = null;
   let firstReadyMs: number | null = null;
+  let silenced = '';
 
   const begin = (ms: number) => {
     open = { startMs: ms, endMs: ms, text: '', firstWordsMs: null, endedBy: 'stopped', error: '' };
@@ -84,6 +85,9 @@ export function summariseAndroidEvents(events: ProofEvent[]): AndroidSummary {
     switch (event.type) {
       case 'start':
         recogniser = event.text ?? '';
+        break;
+      case 'sounds-silenced':
+        silenced = event.text ?? '';
         break;
       case 'listen-start':
         starts += 1;
@@ -127,7 +131,6 @@ export function summariseAndroidEvents(events: ProofEvent[]): AndroidSummary {
         break;
       case 'finished':
         close(event.ms, 'stopped');
-        if (typeof event.code === 'number' && event.code > -100) loudestDb = event.code;
         break;
       default:
         break;
@@ -150,7 +153,7 @@ export function summariseAndroidEvents(events: ProofEvent[]): AndroidSummary {
     firstReadyMs,
     firstWordsMs: firstWords.length ? Math.min(...firstWords) : null,
     ending,
-    loudestDb,
+    silenced,
   };
 }
 
@@ -266,7 +269,9 @@ function androidLines(summary: AndroidSummary): string[] {
     : `It did not cut off: one unbroken listen (started ${summary.starts} ${summary.starts === 1 ? 'time' : 'times'}).`);
   if (summary.gapsMs.length)
     lines.push(`Gaps while it restarted: ${summary.gapsMs.map(seconds).join(', ')}.`);
-  if (summary.loudestDb !== null) lines.push(`Loudest sound level reported: ${summary.loudestDb} dB.`);
+  if (summary.silenced) lines.push(summary.silenced === 'none'
+    ? 'The phone would not let its own sounds be silenced for this listen.'
+    : `Phone sounds silenced while listening, then put back: ${summary.silenced}.`);
   if (summary.recogniser) lines.push(`Recogniser on this phone: ${summary.recogniser}`);
   lines.push('', 'What was heard, and when:');
   if (!summary.stretches.length) lines.push('  The recogniser never started listening.');

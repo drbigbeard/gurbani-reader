@@ -114,6 +114,48 @@ export function looseGurmukhi(value: string): string {
   return normalizeGurmukhi(value).replace(GURMUKHI_MARKS, '').replace(/\s+/gu, ' ').trim();
 }
 
+// ── Sound-alike folding, for text that was heard rather than typed ───────────────────
+// A speech recogniser writes modern Punjabi spelling and confuses letters that sound
+// alike: ਬ for ਵ, ਨ for ਣ, ਰ for ੜ; it drops a final ਹ (ਦੇ for ਦੇਹਿ) and writes a final
+// vowel its own way (ਕੋ for ਕਉ, ਜਾਈਏ for ਜਾਈਐ). Folding both sides the same way lets
+// those match. It is used only for heard text; typed search is unchanged.
+const SOUND_ALIKE: Record<string, string> = {
+  'ਵ': 'ਬ', 'ਣ': 'ਨ', 'ੜ': 'ਰ', 'ਙ': 'ਨ', 'ਞ': 'ਨ',
+  'ਆ': 'ਅ', 'ਐ': 'ਅ', 'ਔ': 'ਅ',
+  'ਈ': 'ਇ', 'ਏ': 'ਇ',
+  'ਊ': 'ਉ', 'ਓ': 'ਉ',
+};
+const INDEPENDENT_VOWEL = /[ਅਇਉ]/u;
+
+/** One word, marks removed, reduced to how it sounds. */
+export function soundWord(word: string): string {
+  let folded = [...looseGurmukhi(word)].map(letter => SOUND_ALIKE[letter] ?? letter).join('')
+    .replace(/([ਅਇਉ])[ਅਇਉ]+/gu, '$1');
+  if (folded.length >= 2 && INDEPENDENT_VOWEL.test(folded.at(-1) ?? '')) folded = folded.slice(0, -1);
+  if (folded.length >= 2 && folded.endsWith('ਹ')) folded = folded.slice(0, -1);
+  return folded;
+}
+
+export function soundGurmukhi(value: string): string {
+  return normalizeGurmukhi(value).split(' ').filter(Boolean).map(soundWord).filter(Boolean).join(' ');
+}
+
+/** The spellings the corpus may hold for a heard word: each sound-alike letter either way. */
+export function soundVariants(word: string, maxVariants = 8): string[] {
+  const swaps: Record<string, string> = { 'ਬ': 'ਵ', 'ਵ': 'ਬ', 'ਨ': 'ਣ', 'ਣ': 'ਨ', 'ਰ': 'ੜ', 'ੜ': 'ਰ' };
+  let stem = looseGurmukhi(word);
+  if (stem.length >= 2 && /[ਅਆਇਈਉਊਏਐਓਔ]$/u.test(stem)) stem = stem.slice(0, -1);
+  if (stem.length >= 2 && stem.endsWith('ਹ')) stem = stem.slice(0, -1);
+  let variants = [''];
+  for (const letter of stem) {
+    const other = swaps[letter];
+    variants = variants.flatMap(prefix => other && variants.length * 2 <= maxVariants
+      ? [prefix + letter, prefix + other]
+      : [prefix + letter]);
+  }
+  return [...new Set(variants)].filter(Boolean);
+}
+
 export function gurmukhiInitials(value: string): string {
   return normalizeGurmukhi(value).split(' ').filter(Boolean).map(word => looseGurmukhi(word)[0] ?? '').join('');
 }
@@ -135,18 +177,20 @@ export function buildRomanFtsQuery(value: string, allowOneOmission = false): str
   return faultTolerantFts(groups, allowOneOmission);
 }
 
-export function buildGurmukhiFtsQuery(value: string, allowOneOmission = false): string {
+export function buildGurmukhiFtsQuery(value: string, allowOneOmission = false, heard = false): string {
   const words = normalizeGurmukhi(value).split(' ').filter(Boolean).slice(0, 12);
   const groups = words.map(word => {
     const exact = ftsToken(word);
     const loose = ftsToken(looseGurmukhi(word));
-    return `(gurmukhi:${exact}* OR gurmukhi_loose:${loose}*)`;
+    const options = [`gurmukhi:${exact}*`, `gurmukhi_loose:${loose}*`];
+    if (heard) for (const variant of soundVariants(word)) options.push(`gurmukhi_loose:${ftsToken(variant)}*`);
+    return `(${[...new Set(options)].join(' OR ')})`;
   });
   return faultTolerantFts(groups, allowOneOmission);
 }
 
-export function scoreSearchCandidate(query: string, candidateGurmukhi: string, candidateRoman: string): SearchScore {
-  if (containsGurmukhi(query)) return scoreGurmukhi(query, candidateGurmukhi);
+export function scoreSearchCandidate(query: string, candidateGurmukhi: string, candidateRoman: string, heard = false): SearchScore {
+  if (containsGurmukhi(query)) return scoreGurmukhi(query, candidateGurmukhi, heard);
   return scoreRoman(query, candidateRoman);
 }
 
@@ -182,15 +226,15 @@ function scoreRoman(query: string, candidate: string): SearchScore {
   return { score: 0, kind: 'phonetic' };
 }
 
-function scoreGurmukhi(query: string, candidate: string): SearchScore {
+function scoreGurmukhi(query: string, candidate: string, heard = false): SearchScore {
   const wanted = normalizeGurmukhi(query);
   const text = normalizeGurmukhi(candidate);
   if (!wanted || !text) return { score: 0, kind: 'text' };
   if (text === wanted) return { score: 1000, kind: 'text' };
   if (text.startsWith(wanted)) return { score: 970, kind: 'text' };
   if (text.includes(wanted)) return { score: 940, kind: 'text' };
-  const looseWanted = looseGurmukhi(wanted);
-  const looseText = looseGurmukhi(text);
+  const looseWanted = heard ? soundGurmukhi(wanted) : looseGurmukhi(wanted);
+  const looseText = heard ? soundGurmukhi(text) : looseGurmukhi(text);
   if (looseText.startsWith(looseWanted)) return { score: 900, kind: 'phonetic' };
   if (looseText.includes(looseWanted)) return { score: 860, kind: 'phonetic' };
   const wantedWords = looseWanted.split(' ').filter(Boolean);

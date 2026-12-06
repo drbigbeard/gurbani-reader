@@ -72,3 +72,19 @@ test('a phrase found whole is answered with one search; otherwise the windows ar
   assert.equal(windowed[0].textUnitId, 'u2');
   assert.ok(windowed[0].windows >= 2);
 });
+
+test('a long listen is searched in windows from end to end, never as one impossible phrase', () => {
+  // Found on the owner's phone: 34 words heard in 30 seconds, five alternatives, nothing shown.
+  const long = phrase(34);
+  const alternatives = [long, long.replace('wab', 'wzz'), long.replace('wac', 'wzy'), long.replace('wad', 'wzx'), long.replace('wae', 'wzw')];
+  const queries = heardQueries(alternatives);
+  assert.ok(queries.every(query => query.split(' ').length <= 4), 'no whole-passage searches');
+  assert.ok(queries.length <= 16);
+  for (const expected of ['waa wab wac wad', 'wam wan wao wap', 'wbe wbf wbg wbh'])
+    assert.ok(queries.includes(expected), `covers ${expected}`);
+});
+
+test('a single spoken line of up to twelve words is still tried whole first', () => {
+  assert.equal(heardQueries([phrase(10)])[0], phrase(10));
+  assert.notEqual(heardQueries([phrase(13)])[0], phrase(13));
+});

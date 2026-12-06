@@ -92,6 +92,51 @@ public class VoiceSearchPlugin extends Plugin {
 
     private void logEvent(String type) { logEvent(type, null, null, null); }
 
+    // The phone's recogniser plays a beep each time it starts. In a Gurdwara that is not
+    // acceptable, so the phone's own sounds are silenced for the length of one listen (30
+    // seconds at most) and put back the moment it ends. Only streams this code silenced are
+    // restored, so a stream the user had already muted stays muted.
+    private static final int[] BEEP_STREAMS = {
+        android.media.AudioManager.STREAM_MUSIC,
+        android.media.AudioManager.STREAM_SYSTEM,
+        android.media.AudioManager.STREAM_NOTIFICATION,
+    };
+    private static final String[] BEEP_STREAM_NAMES = { "media", "system", "notifications" };
+    private final ArrayList<Integer> silencedStreams = new ArrayList<>();
+    private final Handler beepHandler = new Handler(Looper.getMainLooper());
+
+    private void silenceBeep() {
+        android.media.AudioManager audio =
+            (android.media.AudioManager) getContext().getSystemService(android.content.Context.AUDIO_SERVICE);
+        if (audio == null) return;
+        beepHandler.removeCallbacksAndMessages(null); // a restore still pending from the last listen
+        ArrayList<String> names = new ArrayList<>();
+        for (int index = 0; index < BEEP_STREAMS.length; index += 1)
+            if (silencedStreams.contains(BEEP_STREAMS[index])) names.add(BEEP_STREAM_NAMES[index]);
+        for (int index = 0; index < BEEP_STREAMS.length; index += 1) {
+            int stream = BEEP_STREAMS[index];
+            try {
+                if (silencedStreams.contains(stream) || audio.isStreamMute(stream)) continue;
+                audio.adjustStreamVolume(stream, android.media.AudioManager.ADJUST_MUTE, 0);
+                if (audio.isStreamMute(stream)) { silencedStreams.add(stream); names.add(BEEP_STREAM_NAMES[index]); }
+            } catch (RuntimeException ignored) {
+                // Do Not Disturb can forbid changing a stream; the others are still tried.
+            }
+        }
+        logEvent("sounds-silenced", names.isEmpty() ? "none" : String.join(", ", names), null, null);
+    }
+
+    private void restoreBeep() {
+        if (silencedStreams.isEmpty()) return;
+        android.media.AudioManager audio =
+            (android.media.AudioManager) getContext().getSystemService(android.content.Context.AUDIO_SERVICE);
+        for (int stream : silencedStreams) {
+            try { if (audio != null) audio.adjustStreamVolume(stream, android.media.AudioManager.ADJUST_UNMUTE, 0); }
+            catch (RuntimeException ignored) { }
+        }
+        silencedStreams.clear();
+    }
+
     private String recogniserName() {
         try {
             String name = android.provider.Settings.Secure.getString(
@@ -164,6 +209,7 @@ public class VoiceSearchPlugin extends Plugin {
             continuousLevelSentAt = 0;
             continuousDeadline = continuousStartedAt + duration;
             logEvent("start", recogniserName(), (int) duration, null);
+            if (call.getBoolean("silenceBeep", false)) silenceBeep();
             continuousIntent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             continuousIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             continuousIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
@@ -210,6 +256,8 @@ public class VoiceSearchPlugin extends Plugin {
         PluginCall call = continuousCall;
         if (call == null) return;
         logEvent("finished", failure, Math.round(continuousPeakLevel), null);
+        // A moment's delay, so the recogniser's closing beep (if it has one) is silenced too.
+        beepHandler.postDelayed(this::restoreBeep, 400);
         continuousCall = null;
         mainHandler.removeCallbacksAndMessages(null);
         try { if (continuousRecognizer != null) { continuousRecognizer.cancel(); continuousRecognizer.destroy(); } }
@@ -302,6 +350,8 @@ public class VoiceSearchPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         mainHandler.post(() -> finishContinuous("Listening was interrupted."));
+        beepHandler.removeCallbacksAndMessages(null);
+        restoreBeep();
         super.handleOnDestroy();
     }
 

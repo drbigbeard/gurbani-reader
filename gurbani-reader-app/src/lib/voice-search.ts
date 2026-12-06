@@ -32,7 +32,7 @@ interface VoiceSearchPlugin {
   available(): Promise<{ available: boolean }>;
   listen(options: { language: string }): Promise<{ matches: string[] }>;
   /** Android only: listens inside the app for the whole duration, restarting after each pause. */
-  listenContinuous(options: { language: string; maxDurationMs: number }): Promise<{ segments: string[][] }>;
+  listenContinuous(options: { language: string; maxDurationMs: number; silenceBeep?: boolean }): Promise<{ segments: string[][] }>;
   stopContinuous(): Promise<void>;
   addListener(eventName: 'listenEvent', listener: (event: ListenLogEvent) => void): Promise<PluginListenerHandle>;
 }
@@ -109,7 +109,7 @@ export async function androidListenWithLog(
   const handle = await NativeVoiceSearch.addListener('listenEvent', onEvent);
   stopActiveSession = async () => { await NativeVoiceSearch.stopContinuous().catch(() => undefined); };
   try {
-    const { segments } = await NativeVoiceSearch.listenContinuous({ language: 'pa-IN', maxDurationMs });
+    const { segments } = await NativeVoiceSearch.listenContinuous({ language: 'pa-IN', maxDurationMs, silenceBeep: true });
     return { segments: segments ?? [], failure: '' };
   } catch (error) {
     return { segments: [], failure: errorCode(error) === 'NO_MATCH' ? '' : errorMessage(error) };
@@ -315,6 +315,8 @@ async function listenOnAndroid(locale: string, options: VoiceListenOptions): Pro
       const { segments } = await NativeVoiceSearch.listenContinuous({
         language: locale,
         maxDurationMs: options.maxDurationMs ?? 12_000,
+        // Listening to what is playing on this same phone must not silence it.
+        silenceBeep: options.source !== 'same-device-speaker',
       });
       const transcripts = uniqueMatches(transcriptsFromSegments(segments ?? []));
       if (transcripts.length) return transcripts;

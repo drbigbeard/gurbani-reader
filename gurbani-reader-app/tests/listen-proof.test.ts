@@ -43,7 +43,8 @@ test('the report says how long the recogniser really listened and how often it c
   assert.equal(summary.firstWordsMs, 2500);
   assert.equal(summary.stretches[1].endedBy, 'error');
   assert.equal(summary.stretches[2].endedBy, 'stopped');
-  assert.equal(summary.loudestDb, 8);
+  assert.equal(summary.silenced, '');
+  assert.equal(summariseAndroidEvents([{ type: 'sounds-silenced', ms: 2, text: 'media, system' }, ...choppy]).silenced, 'media, system');
 });
 
 test('a recogniser that listens without a break is reported as one unbroken listen', () => {

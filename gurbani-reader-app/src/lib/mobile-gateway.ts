@@ -295,8 +295,10 @@ export class MobileCorpusGateway {
     filters: SearchFilters = defaultSearchFilters(),
     limit = 60,
     mode: SearchMode = "auto",
+    options: { heard?: boolean } = {},
   ): Promise<CorpusSearchResponse> {
     const db = await this.db();
+    const heard = Boolean(options.heard);
     filters = normalizeSearchFilters(filters);
     const trimmed = query.trim();
     if (!trimmed)
@@ -323,12 +325,12 @@ export class MobileCorpusGateway {
         [ftsQuery, ...facets.params],
       );
     let lineResult = await queryLines(
-      isGurmukhi ? buildGurmukhiFtsQuery(trimmed) : buildRomanFtsQuery(trimmed),
+      isGurmukhi ? buildGurmukhiFtsQuery(trimmed, false, heard) : buildRomanFtsQuery(trimmed),
     );
     if (!(lineResult.values ?? []).length)
       lineResult = await queryLines(
         isGurmukhi
-          ? buildGurmukhiFtsQuery(trimmed, true)
+          ? buildGurmukhiFtsQuery(trimmed, true, heard)
           : buildRomanFtsQuery(trimmed, true),
       );
 
@@ -352,6 +354,7 @@ export class MobileCorpusGateway {
             trimmed,
             String(row.gurmukhi),
             String(row.transliteration),
+            heard,
           );
       if (scored.score < 575) return;
       const lineId = String(row.lineId);
