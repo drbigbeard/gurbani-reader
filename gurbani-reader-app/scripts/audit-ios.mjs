@@ -24,7 +24,7 @@ const buildNumbers = settings('CURRENT_PROJECT_VERSION');
 const marketingVersions = settings('MARKETING_VERSION');
 // The highest build number already uploaded to App Store Connect (0.17.0 build 28, 6 December 2026,
 // built with Xcode 27.1). Raise this, and the project's build number, after every upload.
-const LAST_UPLOADED_BUILD = 28;
+const LAST_UPLOADED_BUILD = 29;
 
 assert(swiftPackage.includes('CapgoCapacitorSpeechRecognition'), 'Capgo iOS Speech Recognition package was not added by Capacitor sync.');
 assert(
