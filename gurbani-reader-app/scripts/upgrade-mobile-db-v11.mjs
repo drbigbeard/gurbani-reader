@@ -13,6 +13,7 @@ import { copyFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { WORDS, houseStyle, houseStyleJson } from './tggsp-house-style.mjs';
 import { DatabaseSync } from 'node:sqlite';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -23,6 +24,11 @@ const reportPath = process.argv[5] && !process.argv[5].startsWith('--') ? resolv
 if (!existsSync(inputPath)) throw new Error(`v10 database is missing: ${inputPath}`);
 
 const includeUnpublished = process.argv.includes('--include-unpublished');
+// Collections the owner releases as full collections although TGGSP still lists them as
+// unpublished, for example --release-collections=JJS,GSukh (Jap Ji Sahib, Sukhmani Sahib).
+const releaseCollections = (process.argv.find(arg => arg.startsWith('--release-collections='))?.split('=')[1] ?? '')
+  .split(',').map(code => code.trim()).filter(Boolean);
+const skipHouseStyle = process.argv.includes('--no-house-style');
 const provider = readJson('tggsp-provider.json');
 const enrichment = readJson('tggsp-mobile-enrichment.json');
 
@@ -33,9 +39,13 @@ const catalogue = readdirSync(catalogueDir).filter(file => file.endsWith('.json'
   .flatMap(file => JSON.parse(readFileSync(resolve(catalogueDir, file), 'utf8')).value ?? []);
 const allCodes = new Set(catalogue.map(row => row.BaniCode));
 const publishedCodes = new Set(catalogue.filter(row => row.IsPublished === true).map(row => row.BaniCode));
+for (const code of releaseCollections) {
+  if (!allCodes.has(code)) throw new Error(`--release-collections names an unknown collection: ${code}`);
+  publishedCodes.add(code);
+}
 const codeOf = id => String(id).split(':')[1];
 const publication = { publishedCollections: publishedCodes.size, unpublishedCollections: allCodes.size - publishedCodes.size,
-  includeUnpublished, contentRecordsLeftOut: 0, dictionaryEntriesLeftOut: 0 };
+  includeUnpublished, ownerReleasedCollections: releaseCollections, contentRecordsLeftOut: 0, dictionaryEntriesLeftOut: 0 };
 if (!includeUnpublished) {
   const keep = row => publishedCodes.has(codeOf(row.id));
   publication.contentRecordsLeftOut = enrichment.providerContent.filter(row => !keep(row)).length;
@@ -173,7 +183,7 @@ db.close();
 
 // ── 3. Rebuild TGGSP tables with the existing, already-reviewed steps ─────────────
 const run = (script, ...args) => JSON.parse(execFileSync(process.execPath, [resolve(here, script), ...args],
-  { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
+  { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, TGGSP_RELEASE_COLLECTIONS: releaseCollections.join(',') } }));
 const v5 = run('upgrade-mobile-db-v5.mjs', stage('a'), snapshotRoot);
 
 // v5 rebuilds the Bani crosswalk for Guru Granth Sahib only; put back the full one.
@@ -226,7 +236,31 @@ db.exec(`
       SELECT 1 FROM line_translation t WHERE t.canonical_line_id=l.id AND t.provider='banidb' AND t.language='en'
     ) THEN 1 ELSE 0 END
   FROM canonical_line l;`);
+// ── 5. House spelling and spacing for all TGGSP English (see tggsp-house-style.mjs) ──
+const houseStyleReport = { applied: !skipHouseStyle, words: WORDS.map(([from, to]) => `${from} -> ${to}`), changed: {} };
+if (!skipHouseStyle) {
+  const restyle = (table, key, columns, where = '1=1', styler = houseStyle) => {
+    const rows = db.prepare(`SELECT ${key} AS k, ${columns.join(', ')} FROM ${table} WHERE ${where}`).all();
+    let changed = 0;
+    for (const column of columns) {
+      const update = db.prepare(`UPDATE ${table} SET ${column}=? WHERE ${key}=?`);
+      for (const row of rows) {
+        const styled = styler(row[column]);
+        if (styled !== row[column]) { update.run(styled, row.k); changed += 1; }
+      }
+    }
+    houseStyleReport.changed[table] = (houseStyleReport.changed[table] ?? 0) + changed;
+  };
+  restyle('provider_content', 'id', ['content'], "content_type LIKE '%\\_en' ESCAPE '\\'");
+  restyle('tggsp_line_alignment', 'id', ['literal_translation_en']);
+  restyle('tggsp_collection', 'code', ['title_en', 'navigation_title', 'introduction_en']);
+  restyle('tggsp_collection_section', 'rowid', ['title_en', 'author_en']);
+  restyle('tggsp_line_term', 'id', ['meaning_en', 'grammar_en', 'etymology_en']);
+  restyle('glossary_entry', 'id', ['content'], "content LIKE '%\"language\":\"english\"%'", houseStyleJson);
+}
 const metadata = db.prepare('INSERT OR REPLACE INTO metadata(key,value) VALUES (?,?)');
+metadata.run('tggsp_house_style', skipHouseStyle ? 'none' : `owner spelling and spacing: ${WORDS.map(([from, to]) => `${from}>${to}`).join(', ')}`);
+metadata.run('tggsp_owner_released_collections', releaseCollections.join(','));
 metadata.run('schema_release', 'v11');
 metadata.run('provider_release_id', releaseId);
 metadata.run('tggsp_content_refresh', `v11 from ${releaseId}`);
@@ -255,6 +289,7 @@ const summary = {
     newSubsectionsUnmapped: mappingReport.newSubsectionsUnmapped.length },
   publication,
   passageRepair,
+  houseStyle: houseStyleReport,
   steps: { v5, v9, v10 },
 };
 db.close();

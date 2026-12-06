@@ -15,6 +15,7 @@ import {
   localeSupported,
   planVoiceRoutes,
   routeKey,
+  transcriptsFromSegments,
   type VoiceCapabilities,
   type VoiceRoute,
 } from './voice-routing';
@@ -22,6 +23,9 @@ import {
 interface VoiceSearchPlugin {
   available(): Promise<{ available: boolean }>;
   listen(options: { language: string }): Promise<{ matches: string[] }>;
+  /** Android only: listens inside the app for the whole duration, restarting after each pause. */
+  listenContinuous(options: { language: string; maxDurationMs: number }): Promise<{ segments: string[][] }>;
+  stopContinuous(): Promise<void>;
 }
 
 export interface VoiceListenOptions {
@@ -191,7 +195,7 @@ export async function listenForSearch(
       }
     } catch (error) {
       // Permission refusals are the user's answer, not a broken recogniser.
-      if (!(error instanceof VoicePermissionError)) failedRoutes.add(routeKey(route));
+      if (!(error instanceof VoicePermissionError) && !(error instanceof VoiceNoResultError)) failedRoutes.add(routeKey(route));
       errors.push(errorMessage(error));
     }
   }
@@ -211,6 +215,43 @@ export async function listenForSearch(
 }
 
 class VoicePermissionError extends Error {}
+/** The recogniser worked but heard nothing usable, or the user cancelled. Not a broken route. */
+class VoiceNoResultError extends Error {}
+const errorCode = (error: unknown) => String((error as { code?: unknown })?.code ?? '');
+
+/**
+ * Android. An ordinary voice search uses the system dictation pop-up. Identify Keertan
+ * needs longer than that pop-up allows (it closes at the first pause), so it listens
+ * inside the app for the full duration and falls back to the pop-up only if that fails.
+ */
+async function listenOnAndroid(locale: string, options: VoiceListenOptions): Promise<string[]> {
+  const continuous = options.source === 'nearby-audio' || options.source === 'same-device-speaker';
+  if (continuous) {
+    stopActiveSession = async () => { await NativeVoiceSearch.stopContinuous().catch(() => undefined); };
+    try {
+      const { segments } = await NativeVoiceSearch.listenContinuous({
+        language: locale,
+        maxDurationMs: options.maxDurationMs ?? 12_000,
+      });
+      const transcripts = uniqueMatches(transcriptsFromSegments(segments ?? []));
+      if (transcripts.length) return transcripts;
+    } catch (error) {
+      if (errorCode(error) === 'PERMISSION') throw new VoicePermissionError(errorMessage(error));
+      // It listened for the whole time and recognised nothing: the pop-up would not do better.
+      if (errorCode(error) === 'NO_MATCH') throw new VoiceNoResultError(errorMessage(error));
+      // Otherwise the in-app recogniser itself failed: use the pop-up, as earlier builds did.
+    } finally {
+      stopActiveSession = null;
+    }
+  }
+  try {
+    return uniqueMatches((await NativeVoiceSearch.listen({ language: locale })).matches);
+  } catch (error) {
+    // Closing the pop-up is the user's choice; it must not switch Android speech off for the session.
+    if (errorCode(error) === 'CANCELLED') throw new VoiceNoResultError(errorMessage(error));
+    throw error;
+  }
+}
 
 async function listenOnRoute(route: VoiceRoute, options: VoiceListenOptions): Promise<string[]> {
   switch (route.engine) {
@@ -218,7 +259,7 @@ async function listenOnRoute(route: VoiceRoute, options: VoiceListenOptions): Pr
     case 'apple-network':
       return listenOnIos(route.locale, route.engine === 'apple-on-device', options);
     case 'android-native':
-      return uniqueMatches((await NativeVoiceSearch.listen({ language: route.locale })).matches);
+      return listenOnAndroid(route.locale, options);
     case 'browser': {
       const Recognition = webRecognizer();
       if (!Recognition) throw new Error('Speech recognition is not available in this browser.');

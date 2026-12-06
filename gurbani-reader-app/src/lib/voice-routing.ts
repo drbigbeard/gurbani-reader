@@ -135,3 +135,20 @@ export function createSilenceDetector(options: SilenceOptions) {
     heardSound: () => heardAt !== null,
   };
 }
+
+/**
+ * Turns what a recogniser heard in several consecutive stretches into whole transcripts.
+ * Each stretch arrives as a list of alternatives, best first. The first transcript joins
+ * the best of every stretch; later ones use each stretch's next alternative where it has one.
+ */
+export function transcriptsFromSegments(segments: string[][], maxTranscripts = 5): string[] {
+  const heard = segments.map(segment => segment.map(text => text.trim()).filter(Boolean)).filter(segment => segment.length);
+  if (!heard.length) return [];
+  const transcripts: string[] = [];
+  const deepest = Math.min(maxTranscripts, Math.max(...heard.map(segment => segment.length)));
+  for (let rank = 0; rank < deepest; rank += 1) {
+    const transcript = heard.map(segment => segment[Math.min(rank, segment.length - 1)]).join(' ');
+    if (!transcripts.includes(transcript)) transcripts.push(transcript);
+  }
+  return transcripts;
+}

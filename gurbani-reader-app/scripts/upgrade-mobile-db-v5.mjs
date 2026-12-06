@@ -107,7 +107,10 @@ CREATE INDEX IF NOT EXISTS idx_bani_crosswalk_line ON bani_line_crosswalk(canoni
 
 const releaseId = provider.providerRelease?.id ?? `tggsp-${manifest.fetchedAt?.slice(0, 10) ?? 'snapshot'}`;
 const attribution = provider.providerRelease?.attribution ?? 'The Guru Granth Sahib Project, Sikh Research Institute (SikhRI). Used with permission.';
-const catalogueByCode = pairByLanguage(catalogue.filter(row => row.IsPublished === true));
+// Collections the app owner has chosen to release although the provider's catalogue still
+// marks them unpublished (set by upgrade-mobile-db-v11.mjs --release-collections=...).
+const ownerReleased = new Set((process.env.TGGSP_RELEASE_COLLECTIONS ?? '').split(',').map(code => code.trim()).filter(Boolean));
+const catalogueByCode = pairByLanguage(catalogue.filter(row => row.IsPublished === true || ownerReleased.has(row.BaniCode)));
 const detailsByCode = pairByLanguage(details.filter(row => catalogueByCode.has(row.BaniCode)));
 const ceremonialCodes = new Set(['IntCer', 'ASWC1', 'ASWC2', 'ASFC', 'BANC']);
 const collectionRows = [];

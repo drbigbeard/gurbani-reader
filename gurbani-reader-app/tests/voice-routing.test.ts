@@ -6,6 +6,7 @@ import {
   planVoiceRoutes,
   routeKey,
   type VoiceCapabilities,
+  transcriptsFromSegments,
 } from '../src/lib/voice-routing.ts';
 
 const ios = (over: Partial<VoiceCapabilities> = {}): VoiceCapabilities => ({
@@ -74,4 +75,11 @@ test('continuous sound runs to the ceiling; silence is reported separately', () 
   assert.equal(quiet.sample(0.01, 3_900), 'continue');
   assert.equal(quiet.sample(0.01, 4_050), 'stop-no-speech');
   assert.equal(quiet.heardSound(), false);
+});
+
+test('stretches heard one after another are joined into whole transcripts', () => {
+  assert.deepEqual(transcriptsFromSegments([]), []);
+  assert.deepEqual(transcriptsFromSegments([['a b', 'a p'], [' c d '], [], ['e', 'f', 'g']]), ['a b c d e', 'a p c d f', 'a p c d g']);
+  assert.deepEqual(transcriptsFromSegments([['only']]), ['only']);
+  assert.equal(transcriptsFromSegments([['1', '2', '3', '4', '5', '6', '7']], 5).length, 5);
 });
