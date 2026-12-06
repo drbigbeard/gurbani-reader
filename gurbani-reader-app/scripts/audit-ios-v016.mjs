@@ -39,7 +39,7 @@ assert(
 );
 assert(!info.includes('<string>armv7</string>'), 'Legacy armv7 capability must not be required.');
 assert(project.includes('IPHONEOS_DEPLOYMENT_TARGET = 15.0;'), 'iOS 15 deployment target changed unexpectedly.');
-assert(project.includes('CURRENT_PROJECT_VERSION = 24;'), 'RC5 must use TestFlight build 24.');
+assert(project.includes('CURRENT_PROJECT_VERSION = 25;'), 'RC6 must use TestFlight build 25.');
 assert(project.includes('TARGETED_DEVICE_FAMILY = "1,2";'), 'Universal iPhone/iPad device family setting is missing.');
 assert(
   project.match(/PRODUCT_BUNDLE_IDENTIFIER = com\.drbigbeard\.shabadsojhi;/g)?.length === 2,

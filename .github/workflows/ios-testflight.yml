@@ -68,20 +68,9 @@ jobs:
           done
 
       - run: npm ci
-      - name: Restore checksummed v5 base reading database
-        run: npm run corpus:restore
-      - name: Fetch and verify the approved BaniDB source snapshot
-        env:
-          SNAPSHOT_GENERATED_AT: 2026-07-19T00:00:00.000Z
-          EXPECTED_SNAPSHOT_SHA256: e49b1f372aa59e59cb8ba0a9a5c97d72491fe58089ad43d7148416aaf6886f38
-        run: npm run data:fetch-v013 -- "$RUNNER_TEMP/v013-banidb-snapshot"
-      - name: Build the current reading database
-        run: |
-          npm run data:upgrade-v6 -- public/assets/databases/gurbani_reader_v5SQLite.db public/assets/databases/gurbani_reader_v6SQLite.db "$RUNNER_TEMP/v013-banidb-snapshot"
-          npm run data:upgrade-v7 -- public/assets/databases/gurbani_reader_v6SQLite.db public/assets/databases/gurbani_reader_v7SQLite.db
-          npm run data:upgrade-v8 -- public/assets/databases/gurbani_reader_v7SQLite.db public/assets/databases/gurbani_reader_v8SQLite.db
-          npm run data:upgrade-v9 -- public/assets/databases/gurbani_reader_v8SQLite.db public/assets/databases/gurbani_reader_v9SQLite.db
-          npm run data:upgrade-v10 -- public/assets/databases/gurbani_reader_v9SQLite.db public/assets/databases/gurbani_reader_v10SQLite.db
+      - name: Install the approved reading database (pinned, checksummed)
+        run: npm run corpus:install-release
+      - run: npm test
       - run: npm run audit:rc
       - run: npm run ios:prepare
       - run: npm run ios:audit

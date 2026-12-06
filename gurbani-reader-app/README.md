@@ -26,19 +26,19 @@ npm run dev
 
 ## Offline mobile build
 
-The generated Capacitor projects are included in `android/` and `ios/`. The release workflow restores the checksummed v5 base, fetches and verifies the v0.13 BaniDB snapshot, then reproducibly upgrades it through the v8 search database.
+The generated Capacitor projects are included in `android/` and `ios/`. Builds install the approved reading database from a pinned release asset and verify its SHA-256 before use. It is the database shipped in v0.16 RC5; nothing is fetched from BaniDB at build time.
 
 ```bash
-npm run corpus:restore
-npm run data:fetch-v013 -- ../../v013-banidb-snapshot
-npm run data:upgrade-v6 -- public/assets/databases/gurbani_reader_v5SQLite.db public/assets/databases/gurbani_reader_v6SQLite.db ../../v013-banidb-snapshot
-npm run data:upgrade-v7
-npm run data:upgrade-v8
+npm ci
+npm run corpus:install-release   # downloads and verifies gurbani_reader_v10SQLite.db
+npm test
 npm run audit:rc
 npm run build:native
 npx cap sync
 cd android && ./gradlew assembleDebug # development only
 ```
+
+To adopt a newer corpus, build it with the `data:*` scripts, review the differences from the current database, publish it as a new release asset, and update the URL and checksums in `scripts/fetch-release-db.mjs`.
 
 The database name is schema-versioned. Installing v0.16 RC4 copies the v9
 reading database automatically. GitHub Actions compiles an unsigned build input;
