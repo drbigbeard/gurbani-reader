@@ -105,7 +105,7 @@ const versionCode = Number(gradle.match(/versionCode (\d+)/)?.[1]);
 assert(versionName === version, `Android version name (${versionName}) matches package.json (${version})`);
 assert(versionCode >= 29, `Android version code ${versionCode} installs over 28`);
 assert(workflow.includes(`Shabad-Sojhi-v${version}-Android.apk`), 'the build workflow names the APK after this version');
-assert(read('scripts/fetch-release-db.mjs').includes('gurbani_reader_v15SQLite.db'), 'the build installs reading database v15');
-assert(read('src/lib/mobile-schema.ts').includes("'gurbani_reader_v15'"), 'the app opens reading database v15');
+assert(read('scripts/fetch-release-db.mjs').includes('gurbani_reader_v16SQLite.db'), 'the build installs reading database v16');
+assert(read('src/lib/mobile-schema.ts').includes("'gurbani_reader_v16'"), 'the app opens reading database v16');
 
 console.log('\nRedesign audit passed.');

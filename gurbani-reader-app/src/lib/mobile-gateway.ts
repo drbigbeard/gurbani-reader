@@ -2,6 +2,7 @@ import { Capacitor } from "@capacitor/core";
 import { relatedHeadwords } from "./word-forms";
 import { wordScopeSql } from "./word-scope";
 export { wordScopeSql };
+import { composeBaniLines, type BaniMember } from "./bani-english";
 import {
   CapacitorSQLite,
   SQLiteConnection,
@@ -973,8 +974,40 @@ export class MobileCorpusGateway {
     ]);
     const row = first(summaryResult.values);
     if (!row.id) throw new Error(`Named Bani not found: ${baniId}`);
-    const lines = await this.enrichTggsp(
+    const tiedLines = await this.enrichTggsp(
       (linesResult.values ?? []) as unknown as CanonicalLine[],
+    );
+    // Bani lines that are not simply one line of the main text: two lines written as one, part
+    // of a line, or a heading BaniDB adds. The rule is in bani-english.ts. Databases before v16
+    // have no such table.
+    const members = await db
+      .query(
+        `SELECT line_order AS lineOrder,member_order AS memberOrder,canonical_line_id AS canonicalLineId,role
+         FROM bani_line_member WHERE bani_id=? ORDER BY line_order,member_order`,
+        [sourceBaniId],
+      )
+      .then((result) =>
+        (result.values ?? []).map(
+          (member): BaniMember => ({
+            lineOrder: numberValue(member.lineOrder),
+            memberOrder: numberValue(member.memberOrder),
+            canonicalLineId: String(member.canonicalLineId),
+            role: String(member.role) as BaniMember["role"],
+          }),
+        ),
+      )
+      .catch(() => [] as BaniMember[]);
+    const memberLines = members.length
+      ? await this.enrichTggsp(
+          [...new Set(members.map((member) => member.canonicalLineId))].map(
+            (id) => ({ id, gurmukhi: "" }) as CanonicalLine,
+          ),
+        )
+      : [];
+    const lines = composeBaniLines(
+      tiedLines.map((line) => ({ ...line, order: numberValue(line.order) })),
+      members,
+      new Map(memberLines.map((line) => [line.id, line])),
     );
     const translated = lines.filter((line) => line.tggspTranslation).length;
     return {

@@ -18,9 +18,9 @@ function fixture() {
     source: { url: 'unused', archiveSha256: sha(archive), databaseSha256: sha(database) } };
 }
 
-test('the pinned release is the v15 database (every captured TGGSP passage placed)', () => {
-  assert.equal(RELEASE_DB.databaseSha256, 'd9aaf321c21bc14e6734c1c94683938a113b6606fc976fd894cf0cf0e918e917');
-  assert.match(RELEASE_DB.url, /^https:\/\/github\.com\/drbigbeard\/gurbani-reader\/releases\/download\/corpus-v15-2026-12\//);
+test('the pinned release is the v16 database (every Bani line tied to its line of Guru Granth Sahib)', () => {
+  assert.equal(RELEASE_DB.databaseSha256, '1eb7a57e33fea6807833dcffaa5fea4a3203e55d6aa83fc11ba1dd9d063cf012');
+  assert.match(RELEASE_DB.url, /^https:\/\/github\.com\/drbigbeard\/gurbani-reader\/releases\/download\/corpus-v16-2026-12\//);
 });
 
 test('a verified archive is installed, and a second run reuses it', async () => {

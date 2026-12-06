@@ -4,7 +4,7 @@
 // Builds used to regenerate the database by fetching BaniDB live. Upstream text is
 // corrected from time to time, so that fetch stopped matching its own checksum and
 // no build could complete. The database below is byte-for-byte the one shipped in
-// v0.16 RC7 with every captured TGGSP passage placed and the owner's approved reviews (v15). A new corpus is adopted deliberately: publish a new asset, review the
+// v0.16 RC7 with every captured TGGSP passage placed the owner's approved reviews, and every Bani line tied to its line of Guru Granth Sahib (v16). A new corpus is adopted deliberately: publish a new asset, review the
 // differences, then change the three constants here.
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
@@ -14,9 +14,9 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 
 export const RELEASE_DB = {
-  url: 'https://github.com/drbigbeard/gurbani-reader/releases/download/corpus-v15-2026-12/gurbani_reader_v15SQLite.db.gz',
-  archiveSha256: '69bd27fc9ddfdac03b34bda56ac3244e95a34d80175c052db53953b6028d5f73',
-  databaseSha256: 'd9aaf321c21bc14e6734c1c94683938a113b6606fc976fd894cf0cf0e918e917',
+  url: 'https://github.com/drbigbeard/gurbani-reader/releases/download/corpus-v16-2026-12/gurbani_reader_v16SQLite.db.gz',
+  archiveSha256: '44146d667815d9887c50f89b052d98da6b306a129a016d8a7c3a92fa826c3846',
+  databaseSha256: '1eb7a57e33fea6807833dcffaa5fea4a3203e55d6aa83fc11ba1dd9d063cf012',
 };
 
 export async function sha256File(path) {
@@ -59,6 +59,6 @@ export async function installReleaseDatabase(outputPath, source = RELEASE_DB, ar
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${resolve(process.argv[1])}`).href) {
-  const target = process.argv[2] ?? 'public/assets/databases/gurbani_reader_v15SQLite.db';
+  const target = process.argv[2] ?? 'public/assets/databases/gurbani_reader_v16SQLite.db';
   console.log(JSON.stringify(await installReleaseDatabase(target), null, 2));
 }
