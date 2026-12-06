@@ -5,6 +5,19 @@ import {
   CapacitorAudioRecorder,
 } from '@capgo/capacitor-audio-recorder';
 import { SpeechRecognition } from '@capgo/capacitor-speech-recognition';
+import { Filesystem } from '@capacitor/filesystem';
+import {
+  ENGLISH_INDIA_LOCALES,
+  PUNJABI_LOCALES,
+  SPEECH_SILENCE,
+  createSilenceDetector,
+  describeRoute,
+  localeSupported,
+  planVoiceRoutes,
+  routeKey,
+  type VoiceCapabilities,
+  type VoiceRoute,
+} from './voice-routing';
 
 interface VoiceSearchPlugin {
   available(): Promise<{ available: boolean }>;
@@ -25,17 +38,71 @@ export interface VoiceCapabilityReport {
     available: boolean;
   }>;
   enhancedConfigured: boolean;
+  /** The recognisers a Punjabi / English search will actually use, in order. */
+  plannedPunjabi?: string[];
+  plannedEnglish?: string[];
+  enhancedConsentGiven?: boolean;
 }
 
 const NativeVoiceSearch = registerPlugin<VoiceSearchPlugin>('VoiceSearch');
 const enhancedSpeechUrl = String(import.meta.env.VITE_ENHANCED_SPEECH_URL ?? '').trim();
 const enhancedSpeechToken = String(import.meta.env.VITE_ENHANCED_SPEECH_TOKEN ?? '').trim();
-const PUNJABI_LOCALES = ['pa-Guru-IN', 'pa-IN', 'pa'];
-const ENGLISH_INDIA_LOCALES = ['en-IN', 'en-GB'];
 const ENHANCED_SPEECH_CONSENT_KEY = 'shabad-sojhi:enhanced-punjabi-speech-consent:v1';
 
 let stopActiveSession: (() => Promise<void>) | null = null;
 let lastRoute = '';
+let capabilitiesPromise: Promise<VoiceCapabilities> | null = null;
+// Routes that threw during this run of the app. They are skipped afterwards so a
+// broken recogniser costs the user one attempt, not one attempt every time.
+const failedRoutes = new Set<string>();
+
+/**
+ * Finds out once which recognisers this device really has. Call it early (for
+ * example when the search screen opens) so the first tap on the microphone does
+ * not wait for the probe.
+ */
+export function prepareVoiceSearch(): Promise<VoiceCapabilities> {
+  capabilitiesPromise ??= gatherCapabilities();
+  return capabilitiesPromise;
+}
+
+async function gatherCapabilities(): Promise<VoiceCapabilities> {
+  const platform = Capacitor.getPlatform();
+  const capabilities: VoiceCapabilities = {
+    platform: platform === 'ios' ? 'ios' : platform === 'android' ? 'android' : 'web',
+    appleNetworkLocales: [],
+    appleOnDeviceLocales: [],
+    androidNativeAvailable: false,
+    browserAvailable: false,
+    enhancedConfigured: Boolean(enhancedSpeechUrl),
+  };
+  if (capabilities.platform === 'ios') {
+    try {
+      capabilities.appleNetworkLocales = (await SpeechRecognition.getSupportedLanguages()).languages;
+    } catch {
+      capabilities.appleNetworkLocales = [];
+    }
+    const probes = await Promise.all(
+      [...PUNJABI_LOCALES, ...ENGLISH_INDIA_LOCALES].map(async (locale) => {
+        try {
+          return (await SpeechRecognition.isOnDeviceRecognitionAvailable({ language: locale })).available ? locale : '';
+        } catch {
+          return '';
+        }
+      }),
+    );
+    capabilities.appleOnDeviceLocales = probes.filter(Boolean);
+  } else if (capabilities.platform === 'android') {
+    try {
+      capabilities.androidNativeAvailable = (await NativeVoiceSearch.available()).available;
+    } catch {
+      capabilities.androidNativeAvailable = false;
+    }
+  } else {
+    capabilities.browserAvailable = Boolean(webRecognizer());
+  }
+  return capabilities;
+}
 
 export function activeVoiceRoute(): string {
   return lastRoute;
@@ -100,6 +167,10 @@ export async function voiceCapabilityReport(): Promise<VoiceCapabilityReport> {
     engine: 'enhanced',
     available: Boolean(enhancedSpeechUrl),
   });
+  const capabilities = await prepareVoiceSearch();
+  report.plannedPunjabi = planVoiceRoutes(capabilities, 'pa-IN', failedRoutes).map(describeRoute);
+  report.plannedEnglish = planVoiceRoutes(capabilities, 'en-GB', failedRoutes).map(describeRoute);
+  report.enhancedConsentGiven = enhancedSpeechConsentGiven();
   return report;
 }
 
@@ -109,56 +180,29 @@ export async function listenForSearch(
 ): Promise<string[]> {
   await stopVoiceSearch();
   const errors: string[] = [];
+  const routes = planVoiceRoutes(await prepareVoiceSearch(), language, failedRoutes);
 
-  if (Capacitor.getPlatform() === 'ios') {
-    const routes = await iosRoutes(language);
-    for (const route of routes) {
-      try {
-        const matches = await listenOnIos(route.locale, route.modern, options);
-        if (matches.length) {
-          lastRoute = `${route.modern ? 'Apple on-device' : 'Apple Speech'} · ${route.locale}`;
-          return matches;
-        }
-      } catch (error) {
-        errors.push(errorMessage(error));
-      }
-    }
-  } else if (Capacitor.isNativePlatform()) {
+  for (const route of routes) {
     try {
-      const matches = uniqueMatches(
-        (await NativeVoiceSearch.listen({ language: language === 'pa-IN' ? 'pa-IN' : 'en-IN' })).matches,
-      );
+      const matches = await listenOnRoute(route, options);
       if (matches.length) {
-        lastRoute = `Android speech · ${language === 'pa-IN' ? 'pa-IN' : 'en-IN'}`;
+        lastRoute = describeRoute(route);
         return matches;
       }
     } catch (error) {
+      // Permission refusals are the user's answer, not a broken recogniser.
+      if (!(error instanceof VoicePermissionError)) failedRoutes.add(routeKey(route));
       errors.push(errorMessage(error));
-    }
-  } else {
-    const Recognition = webRecognizer();
-    if (Recognition) {
-      try {
-        const matches = await listenOnWeb(Recognition, language === 'pa-IN' ? 'pa-IN' : 'en-IN');
-        if (matches.length) {
-          lastRoute = `Browser speech · ${language === 'pa-IN' ? 'pa-IN' : 'en-IN'}`;
-          return matches;
-        }
-      } catch (error) {
-        errors.push(errorMessage(error));
-      }
-    }
-  }
-
-  if (language === 'pa-IN' && enhancedSpeechUrl) {
-    const matches = await listenWithEnhancedPunjabi(options);
-    if (matches.length) {
-      lastRoute = 'Enhanced Punjabi · pa-Guru-IN';
-      return matches;
     }
   }
 
   const detail = [...new Set(errors.filter(Boolean))].slice(0, 2).join(' ');
+  if (!routes.length)
+    throw new Error(
+      language === 'pa-IN'
+        ? 'This device has no Punjabi speech recognition, and enhanced Punjabi recognition is not set up in this build.'
+        : 'Voice recognition is not available on this device.',
+    );
   throw new Error(
     language === 'pa-IN'
       ? `Punjabi recognition could not produce a transcript.${detail ? ` ${detail}` : ''}`
@@ -166,30 +210,23 @@ export async function listenForSearch(
   );
 }
 
-async function iosRoutes(language: 'pa-IN' | 'en-GB') {
-  const candidates = language === 'pa-IN' ? PUNJABI_LOCALES : ENGLISH_INDIA_LOCALES;
-  let legacyLocales: string[] = [];
-  try {
-    legacyLocales = (await SpeechRecognition.getSupportedLanguages()).languages;
-  } catch {
-    legacyLocales = [];
-  }
-  const routes: Array<{ locale: string; modern: boolean }> = [];
-  for (const locale of candidates) {
-    try {
-      if ((await SpeechRecognition.isOnDeviceRecognitionAvailable({ language: locale })).available)
-        routes.push({ locale, modern: true });
-    } catch {
-      // Continue to the legacy probe.
+class VoicePermissionError extends Error {}
+
+async function listenOnRoute(route: VoiceRoute, options: VoiceListenOptions): Promise<string[]> {
+  switch (route.engine) {
+    case 'apple-on-device':
+    case 'apple-network':
+      return listenOnIos(route.locale, route.engine === 'apple-on-device', options);
+    case 'android-native':
+      return uniqueMatches((await NativeVoiceSearch.listen({ language: route.locale })).matches);
+    case 'browser': {
+      const Recognition = webRecognizer();
+      if (!Recognition) throw new Error('Speech recognition is not available in this browser.');
+      return listenOnWeb(Recognition, route.locale);
     }
+    case 'enhanced':
+      return listenWithEnhancedPunjabi(options);
   }
-  for (const locale of candidates)
-    if (!legacyLocales.length || localeSupported(legacyLocales, locale))
-      routes.push({ locale, modern: false });
-  return routes.filter(
-    (route, index) =>
-      routes.findIndex((candidate) => candidate.locale === route.locale && candidate.modern === route.modern) === index,
-  );
 }
 
 async function listenOnIos(
@@ -201,7 +238,7 @@ async function listenOnIos(
   if (permission.speechRecognition === 'prompt' || permission.speechRecognition === 'prompt-with-rationale')
     permission = await SpeechRecognition.requestPermissions();
   if (permission.speechRecognition !== 'granted')
-    throw new Error('Microphone and Speech Recognition access are required in iPhone Settings.');
+    throw new VoicePermissionError('Microphone and Speech Recognition access are required in iPhone Settings.');
 
   if ((await SpeechRecognition.isListening()).listening)
     await SpeechRecognition.forceStop();
@@ -299,13 +336,13 @@ async function listenOnIos(
 
 async function listenWithEnhancedPunjabi(options: VoiceListenOptions): Promise<string[]> {
   if (!enhancedSpeechConsent())
-    throw new Error('Enhanced Punjabi recognition was not enabled.');
+    throw new VoicePermissionError('Enhanced Punjabi recognition was not enabled.');
 
   let permission = await CapacitorAudioRecorder.checkPermissions();
   if (permission.recordAudio === 'prompt' || permission.recordAudio === 'prompt-with-rationale')
     permission = await CapacitorAudioRecorder.requestPermissions();
   if (permission.recordAudio !== 'granted')
-    throw new Error('Microphone access is required for enhanced Punjabi recognition.');
+    throw new VoicePermissionError('Microphone access is required for enhanced Punjabi recognition.');
 
   const status = await CapacitorAudioRecorder.getRecordingStatus();
   if (status.status !== 'INACTIVE')
@@ -330,13 +367,38 @@ async function listenWithEnhancedPunjabi(options: VoiceListenOptions): Promise<s
     stopResultUri = result.uri ?? '';
   };
   stopActiveSession = stop;
+  // Stop when the speaker stops, rather than after a fixed time. Music has no
+  // pauses, so for Keertan only the ceiling applies.
+  const maxDurationMs = options.maxDurationMs ?? SPEECH_SILENCE.maxDurationMs;
+  const speech = (options.source ?? 'voice-search') === 'voice-search';
+  const detector = createSilenceDetector({
+    ...SPEECH_SILENCE,
+    maxDurationMs,
+    noSpeechMs: speech ? SPEECH_SILENCE.noSpeechMs : maxDurationMs,
+    trailingSilenceMs: speech ? SPEECH_SILENCE.trailingSilenceMs : maxDurationMs,
+  });
+  const startedAt = Date.now();
   await new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, options.maxDurationMs ?? 10_000);
+    const poll = setInterval(() => {
+      void CapacitorAudioRecorder.getCurrentAmplitude()
+        .then(({ value }) => value)
+        .catch(() => 1) // if levels cannot be read, fall back to the ceiling only
+        .then((level) => {
+          // End early only once speech has been heard and has stopped. A quiet
+          // start is not treated as "nothing said": microphone levels differ
+          // between phones, so the recording still runs to its ceiling and is sent.
+          const verdict = detector.sample(level, Date.now() - startedAt);
+          if (verdict === 'stop-after-speech' || verdict === 'stop-max') finishWaiting();
+        });
+    }, 150);
+    const finishWaiting = () => {
+      clearInterval(poll);
+      resolve();
+    };
     const originalStop = stopActiveSession;
     stopActiveSession = async () => {
       await originalStop?.();
-      clearTimeout(timer);
-      resolve();
+      finishWaiting();
     };
   });
   await stop();
@@ -347,6 +409,8 @@ async function listenWithEnhancedPunjabi(options: VoiceListenOptions): Promise<s
   if (!response.ok) throw new Error('The recorded audio could not be prepared for recognition.');
   const blob = await response.blob();
   const audioBase64 = await blobToBase64(blob);
+  // The recording has been read into memory; do not leave it in the cache.
+  await discardRecording(stopResultUri);
 
   const recognition = await fetch(enhancedSpeechUrl, {
     method: 'POST',
@@ -367,13 +431,41 @@ async function listenWithEnhancedPunjabi(options: VoiceListenOptions): Promise<s
   return uniqueMatches(payload.matches ?? []);
 }
 
+/** Whether the user has agreed to send recordings for enhanced Punjabi recognition. */
+export function enhancedSpeechConsentGiven(): boolean {
+  try {
+    return localStorage.getItem(ENHANCED_SPEECH_CONSENT_KEY) === 'accepted';
+  } catch {
+    return false;
+  }
+}
+
+/** Lets Settings grant or withdraw that agreement at any time. */
+export function setEnhancedSpeechConsent(accepted: boolean): void {
+  try {
+    if (accepted) localStorage.setItem(ENHANCED_SPEECH_CONSENT_KEY, 'accepted');
+    else localStorage.removeItem(ENHANCED_SPEECH_CONSENT_KEY);
+  } catch {
+    // Storage unavailable: the question is simply asked again next time.
+  }
+}
+
+export function enhancedSpeechConfigured(): boolean {
+  return Boolean(enhancedSpeechUrl);
+}
+
 function enhancedSpeechConsent(): boolean {
-  if (localStorage.getItem(ENHANCED_SPEECH_CONSENT_KEY) === 'accepted') return true;
+  if (enhancedSpeechConsentGiven()) return true;
   const accepted = window.confirm(
-    'Apple Punjabi recognition is unavailable for this attempt. Use enhanced Punjabi recognition? A short microphone recording will be sent securely to Google Cloud for transcription and will not be stored by Shabad Sojhi.',
+    'This device cannot recognise Punjabi speech by itself. Use enhanced Punjabi recognition? A short recording from the microphone is sent over the internet to the Shabad Sojhi speech service, which uses Google Cloud to turn it into text. The recording is not kept. You can turn this off in Settings at any time.',
   );
-  if (accepted) localStorage.setItem(ENHANCED_SPEECH_CONSENT_KEY, 'accepted');
+  if (accepted) setEnhancedSpeechConsent(true);
   return accepted;
+}
+
+async function discardRecording(uri: string): Promise<void> {
+  if (!uri) return;
+  await Filesystem.deleteFile({ path: uri }).catch(() => undefined);
 }
 
 async function listenOnWeb(Recognition: WebRecognition, language: string): Promise<string[]> {
@@ -387,15 +479,6 @@ async function listenOnWeb(Recognition: WebRecognition, language: string): Promi
       resolve(uniqueMatches(Array.from(event.results[0] ?? [], (item) => item.transcript)));
     recognizer.start();
   });
-}
-
-function localeSupported(supported: string[], candidate: string): boolean {
-  const folded = foldLocale(candidate);
-  return supported.some((locale) => foldLocale(locale) === folded);
-}
-
-function foldLocale(value: string): string {
-  return value.replaceAll('_', '-').toLowerCase();
 }
 
 function uniqueMatches(values: Array<string | undefined | null>): string[] {

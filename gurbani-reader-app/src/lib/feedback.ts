@@ -8,8 +8,10 @@ import type {
   FeedbackVerdict,
 } from "./persistence";
 import type { CorpusSearchResult, SearchFilters } from "../types";
+import packageInfo from "../../package.json" with { type: "json" };
 
-export const APP_VERSION = "0.16.0-rc.4";
+// Single source of truth: the package version. A hand-edited copy had fallen a release behind.
+export const APP_VERSION: string = packageInfo.version;
 export const FEEDBACK_EXPORT_FORMAT = "shabad-sojhi-feedback";
 
 export interface FeedbackExport {

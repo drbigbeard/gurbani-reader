@@ -40,6 +40,10 @@ import {
   listenForSearch,
   stopVoiceSearch,
   voiceCapabilityReport,
+  enhancedSpeechConfigured,
+  enhancedSpeechConsentGiven,
+  prepareVoiceSearch,
+  setEnhancedSpeechConsent,
   voiceSearchAvailable,
 } from "./lib/voice-search";
 import type {
@@ -151,6 +155,11 @@ export default function App() {
     "gurbani:personal:v1",
     defaultPersonalData,
   );
+  // Find out which speech recognisers exist before the microphone is first used.
+  useEffect(() => {
+    void prepareVoiceSearch().catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     if ((preferences.baniOrderVersion ?? 0) >= 1) return;
     setPreferences((current) => {
@@ -305,7 +314,11 @@ export default function App() {
   }
 
   async function loadAng(value: number) {
-    const next = Math.max(1, Math.min(currentSource?.maxAng ?? 1430, value));
+    if (!Number.isFinite(value)) {
+      setError("Enter an Ang number.");
+      return;
+    }
+    const next = Math.max(1, Math.min(currentSource?.maxAng ?? 1430, Math.trunc(value)));
     setBusy(true);
     try {
       setAng(next);
@@ -3649,6 +3662,9 @@ function Settings({
   importData: (file: File) => Promise<void>;
 }) {
   const [voiceReport, setVoiceReport] = useState("");
+  const [enhancedSpeechAllowed, setEnhancedSpeechAllowed] = useState(
+    enhancedSpeechConsentGiven,
+  );
   return (
     <section>
       <PageHeading eyebrow="App" title="Settings">
@@ -3716,6 +3732,29 @@ function Settings({
           >
             Check Punjabi recognition
           </button>
+          {enhancedSpeechConfigured() && (
+            <>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={enhancedSpeechAllowed}
+                  onChange={(event) => {
+                    setEnhancedSpeechConsent(event.target.checked);
+                    setEnhancedSpeechAllowed(event.target.checked);
+                  }}
+                />{" "}
+                Allow enhanced Punjabi recognition
+              </label>
+              <p className="notice">
+                When this is on and your phone cannot recognise Punjabi by
+                itself, a short microphone recording is sent over the internet
+                to the Shabad Sojhi speech service, which uses Google Cloud to
+                turn it into text. The recording is not kept. Turn this off to
+                keep all audio on your phone; Punjabi voice search may then be
+                unavailable.
+              </p>
+            </>
+          )}
           {voiceReport && (
             <details open>
               <summary>Recognition capability report</summary>

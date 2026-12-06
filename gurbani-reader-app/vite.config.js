@@ -28,6 +28,7 @@ export default defineConfig({
         })
     ],
     build: {
-        sourcemap: true
+        // Source maps are for the web preview only; never ship them inside the mobile app.
+        sourcemap: process.env.NATIVE_BUILD !== 'true'
     }
 });

@@ -51,6 +51,10 @@ import {
   buildGurmukhiFtsQuery,
   buildRomanFtsQuery,
   containsGurmukhi,
+  excerptAround,
+  foldCarrierVowels,
+  gurmukhiInitialFamily,
+  gurmukhiInitialGlob,
   looseGurmukhi,
   normalizeGurmukhi,
   normalizeRoman,
@@ -151,7 +155,8 @@ export class MobileCorpusGateway {
               line_order AS 'order', ang, gurmukhi, COALESCE(transliteration, '') AS transliteration,
               COALESCE(contributor_id, '') AS contributorId,
               COALESCE((SELECT preferred_name FROM contributor c WHERE c.id = canonical_line.contributor_id), '') AS contributorName
-       FROM canonical_line WHERE source_work_id = ? AND ang = ? ORDER BY line_order LIMIT 120`,
+       FROM canonical_line WHERE source_work_id = ? AND ang = ?
+       ORDER BY line_order, CAST(upstream_id AS INTEGER), id`,
       [sourceWorkId, ang],
     );
     const rows = (result.values ?? []) as unknown as CanonicalLine[];
@@ -198,7 +203,7 @@ export class MobileCorpusGateway {
           l.line_order AS 'order', l.ang, l.gurmukhi, COALESCE(l.transliteration, '') AS transliteration,
           COALESCE(l.contributor_id, '') AS contributorId, COALESCE(c.preferred_name, '') AS contributorName
         FROM canonical_line l LEFT JOIN contributor c ON c.id = l.contributor_id
-        WHERE l.text_unit_id = ? ORDER BY l.ang, l.line_order, l.id`,
+        WHERE l.text_unit_id = ? ORDER BY l.ang, l.line_order, CAST(l.upstream_id AS INTEGER), l.id`,
         [textUnitId],
       ),
       db.query(
@@ -286,8 +291,10 @@ export class MobileCorpusGateway {
     const isGurmukhi = containsGurmukhi(trimmed);
     if (mode === "theme") return this.themeSearch(trimmed, filters, limit);
     const facets = searchFacetSql(filters, "l");
-    const queryLines = (ftsQuery: string) =>
-      db.query(
+    const queryLines = async (ftsQuery: string) =>
+      !ftsQuery.trim()
+        ? { values: [] as DatabaseRow[] }
+        : db.query(
         `SELECT l.id AS lineId, l.text_unit_id AS textUnitId,
         l.source_work_id AS sourceWorkId, l.ang, l.line_order AS lineOrder, l.gurmukhi,
         COALESCE(l.transliteration, '') AS transliteration,
@@ -352,7 +359,12 @@ export class MobileCorpusGateway {
     const initialQuery = isGurmukhi
       ? normalizeGurmukhi(trimmed).replaceAll(" ", "")
       : normalizeRoman(trimmed).replaceAll(" ", "");
-    const initialResult = initialQuery
+    // Gurmukhi initials use GLOB so that ੳ, ਅ and ੲ each match their whole vowel family.
+    const initialOperator = isGurmukhi ? "GLOB" : "LIKE";
+    const initialPattern = isGurmukhi ? gurmukhiInitialGlob(initialQuery) : initialQuery;
+    const initialAny = isGurmukhi ? "*" : "%";
+    const initialFamilyQuery = isGurmukhi ? gurmukhiInitialFamily(initialQuery) : initialQuery;
+    const initialResult = initialPattern
       ? await db.query(
           `SELECT l.id AS lineId, l.text_unit_id AS textUnitId,
         l.source_work_id AS sourceWorkId, l.ang, l.line_order AS lineOrder, l.gurmukhi, COALESCE(l.transliteration, '') AS transliteration,
@@ -360,25 +372,25 @@ export class MobileCorpusGateway {
         COALESCE((SELECT group_concat(DISTINCT pc.content_type) FROM provider_content pc WHERE pc.text_unit_id = l.text_unit_id), '') AS providerTypes
       FROM line_search_index idx JOIN canonical_line l ON l.id = idx.line_id
       JOIN text_unit u ON u.id = l.text_unit_id LEFT JOIN contributor c ON c.id = l.contributor_id
-      WHERE (${initialField} LIKE ? OR ${initialField} LIKE ?) ${facets.clause}
-      ORDER BY CASE WHEN ${initialField} LIKE ? THEN 0 ELSE 1 END,
+      WHERE (${initialField} ${initialOperator} ? OR ${initialField} ${initialOperator} ?) ${facets.clause}
+      ORDER BY CASE WHEN ${initialField} ${initialOperator} ? THEN 0 ELSE 1 END,
         CASE l.source_work_id WHEN 'source:G' THEN 0 ELSE 1 END, l.ang, l.line_order LIMIT 600`,
           [
-            `${initialQuery}%`,
-            `%${initialQuery}%`,
+            `${initialPattern}${initialAny}`,
+            `${initialAny}${initialPattern}${initialAny}`,
             ...facets.params,
-            `${initialQuery}%`,
+            `${initialPattern}${initialAny}`,
           ],
         )
       : { values: [] };
     for (const raw of initialResult.values ?? []) {
       const row = raw as DatabaseRow;
       const initials = isGurmukhi
-        ? gurmukhiInitialQuery(String(row.gurmukhi))
+        ? gurmukhiInitialFamily(gurmukhiInitialQuery(String(row.gurmukhi)))
         : latinInitialQuery(String(row.transliteration));
       addScoredRow(
         row,
-        initials.startsWith(initialQuery) ? 790 : 690,
+        initials.startsWith(initialFamilyQuery) ? 790 : 690,
         "first-letters",
       );
     }
@@ -424,7 +436,7 @@ export class MobileCorpusGateway {
         FROM token_occurrence t JOIN canonical_line l ON l.id = t.line_id
         WHERE t.token_class = 'lexical_gurmukhi' AND t.comparison_form LIKE ? ${facets.clause}
         GROUP BY t.comparison_form ORDER BY frequency DESC LIMIT 12`,
-        [`${trimmed.normalize("NFC")}%`, ...facets.params],
+        [`${foldCarrierVowels(trimmed.normalize("NFC"))}%`, ...facets.params],
       );
       for (const row of forms.values ?? [])
         candidateMap.set(String(row.gurmukhi), {
@@ -484,14 +496,21 @@ export class MobileCorpusGateway {
           `SELECT l.id AS lineId,l.text_unit_id AS textUnitId,
         l.source_work_id AS sourceWorkId,l.ang,l.gurmukhi,COALESCE(l.transliteration,'') AS transliteration,
         COALESCE(c.preferred_name,'') AS contributorName,COALESCE(u.title,'Shabad') AS title,
-        COALESCE(MIN(CASE WHEN lower(tt.meaning_en) LIKE ? THEN tt.meaning_en END),
-          MIN(CASE WHEN lower(a.literal_translation_en) LIKE ? THEN a.literal_translation_en END),'') AS content
+        COALESCE(MIN(CASE WHEN lower(tt.meaning_en) LIKE ? THEN tt.meaning_en END),'') AS termContent,
+        COALESCE(MIN(CASE WHEN lower(a.literal_translation_en) LIKE ? AND a.translation_scope='line' THEN a.literal_translation_en END),'') AS lineContent,
+        COALESCE(MIN(CASE WHEN lower(a.literal_translation_en) LIKE ? AND a.translation_scope<>'line' THEN a.literal_translation_en END),'') AS passageContent,
+        COALESCE(MIN(CASE WHEN lower(a.literal_translation_en) LIKE ? AND a.translation_scope<>'line'
+          THEN (SELECT COUNT(DISTINCT pm.canonical_line_id) FROM tggsp_line_alignment pa
+                JOIN tggsp_line_member pm ON pm.alignment_id=pa.id
+                WHERE pa.collection_code=a.collection_code AND pa.section_id=a.section_id AND pa.subsection_id=a.subsection_id) END),0) AS passageLines
       FROM canonical_line l JOIN text_unit u ON u.id=l.text_unit_id LEFT JOIN contributor c ON c.id=l.contributor_id
       LEFT JOIN tggsp_line_term tt ON tt.canonical_line_id=l.id
       LEFT JOIN tggsp_line_member tm ON tm.canonical_line_id=l.id LEFT JOIN tggsp_line_alignment a ON a.id=tm.alignment_id
       WHERE (lower(tt.meaning_en) LIKE ? OR lower(tt.etymology_en) LIKE ? OR lower(a.literal_translation_en) LIKE ?) ${englishFacets.clause}
       GROUP BY l.id ORDER BY CASE l.source_work_id WHEN 'source:G' THEN 0 ELSE 1 END,l.ang,l.line_order LIMIT ?`,
           [
+            `%${trimmed.toLowerCase()}%`,
+            `%${trimmed.toLowerCase()}%`,
             `%${trimmed.toLowerCase()}%`,
             `%${trimmed.toLowerCase()}%`,
             `%${trimmed.toLowerCase()}%`,
@@ -504,22 +523,31 @@ export class MobileCorpusGateway {
       : { values: [] };
     const linkedResults: CorpusSearchResult[] = (
       linkedEnglishResult.values ?? []
-    ).map((row) => ({
+    ).map((row) => {
+      // A passage-level translation covers several lines. Never present it as the
+      // meaning of the single line it happens to be stored against.
+      const direct = String(row.termContent || row.lineContent || "");
+      const passageLines = numberValue(row.passageLines);
+      const label = direct
+        ? "TGGSP linked meaning"
+        : `TGGSP passage translation${passageLines > 1 ? ` covering ${passageLines} lines` : ""}`;
+      return {
       id: `search:tggsp-linked:${String(row.lineId)}`,
-      resultType: "translation",
+      resultType: "translation" as const,
       textUnitId: String(row.textUnitId),
       sourceWorkId: String(row.sourceWorkId),
       title: String(row.title),
-      subtitle: `${String(row.contributorName)} · Ang ${numberValue(row.ang)} · TGGSP linked meaning`,
+      subtitle: `${String(row.contributorName)} · Ang ${numberValue(row.ang)} · ${label}`,
       gurmukhi: String(row.gurmukhi),
       transliteration: String(row.transliteration),
-      english: String(row.content),
+      english: direct || excerptAround(String(row.passageContent), trimmed),
       ang: numberValue(row.ang),
       contributorName: String(row.contributorName),
       lineId: String(row.lineId),
       matchKind: "analysis",
       providerContentTypes: ["literal_translation_en"],
-    }));
+      };
+    });
     const baniDbEnglishResult = !isGurmukhi
       ? await db.query(
           `SELECT l.id AS lineId,l.text_unit_id AS textUnitId,

@@ -70,8 +70,44 @@ export function consonantIndexText(value: string): string {
   return [...new Set(phoneticIndexText(value).split(' ').map(word => word.replace(/[aeiou]/gu, '')).filter(Boolean))].join(' ');
 }
 
+// A vowel carrier followed by a vowel sign is how the on-screen keyboard (and many
+// people) type an independent vowel. The corpus stores the single code point, so
+// fold the typed pair to it before any comparison. Canonical text is never changed.
+const CARRIER_VOWEL_PAIRS: Record<string, string> = {
+  '\u0A05\u0A3E': '\u0A06', // ਅ + ਾ -> ਆ
+  '\u0A72\u0A3F': '\u0A07', // ੲ + ਿ -> ਇ
+  '\u0A72\u0A40': '\u0A08', // ੲ + ੀ -> ਈ
+  '\u0A73\u0A41': '\u0A09', // ੳ + ੁ -> ਉ
+  '\u0A73\u0A42': '\u0A0A', // ੳ + ੂ -> ਊ
+  '\u0A72\u0A47': '\u0A0F', // ੲ + ੇ -> ਏ
+  '\u0A05\u0A48': '\u0A10', // ਅ + ੈ -> ਐ
+  '\u0A73\u0A4B': '\u0A13', // ੳ + ੋ -> ਓ
+  '\u0A05\u0A4C': '\u0A14', // ਅ + ੌ -> ਔ
+};
+const CARRIER_VOWEL_PATTERN = /[\u0A05\u0A72\u0A73][\u0A3E-\u0A42\u0A47\u0A48\u0A4B\u0A4C]/gu;
+
+export function foldCarrierVowels(value: string): string {
+  return value.replace(CARRIER_VOWEL_PATTERN, pair => CARRIER_VOWEL_PAIRS[pair] ?? pair);
+}
+
+// First-letter search treats each vowel family as one key: ੳ, ਅ and ੲ.
+const VOWEL_FAMILIES = ['\u0A73\u0A09\u0A0A\u0A13', '\u0A05\u0A06\u0A10\u0A14', '\u0A72\u0A07\u0A08\u0A0F'];
+
+export function gurmukhiInitialFamily(value: string): string {
+  return [...value].map(letter => VOWEL_FAMILIES.find(family => family.includes(letter))?.[0] ?? letter).join('');
+}
+
+/** GLOB pattern matching first-letter strings, with each vowel widened to its family. */
+export function gurmukhiInitialGlob(initials: string): string {
+  return [...initials].map(letter => {
+    const family = VOWEL_FAMILIES.find(candidate => candidate.includes(letter));
+    if (family) return `[${family}]`;
+    return /[*?[\]]/u.test(letter) ? '' : letter;
+  }).join('');
+}
+
 export function normalizeGurmukhi(value: string): string {
-  return value.normalize('NFC').replace(GURMUKHI_PUNCTUATION, ' ').replace(/\s+/gu, ' ').trim();
+  return foldCarrierVowels(value.normalize('NFC')).replace(GURMUKHI_PUNCTUATION, ' ').replace(/\s+/gu, ' ').trim();
 }
 
 export function looseGurmukhi(value: string): string {
@@ -250,4 +286,16 @@ function faultTolerantFts(groups: string[], allowOneOmission: boolean): string {
   if (!allowOneOmission || groups.length < 4) return exact;
   const omissions = groups.map((_, omitted) => `(${groups.filter((__, index) => index !== omitted).join(' AND ')})`);
   return `(${exact}) OR ${omissions.join(' OR ')}`;
+}
+
+/** A short excerpt of a long passage around the matched words, cut on word boundaries. */
+export function excerptAround(content: string, query: string, radius = 140): string {
+  const text = content.replace(/\s+/gu, ' ').trim();
+  if (text.length <= radius * 2) return text;
+  const at = Math.max(0, text.toLowerCase().indexOf(query.trim().toLowerCase()));
+  let start = Math.max(0, at - radius);
+  let end = Math.min(text.length, at + query.length + radius);
+  if (start > 0) start = text.indexOf(' ', start) + 1 || start;
+  if (end < text.length) end = text.lastIndexOf(' ', end) > start ? text.lastIndexOf(' ', end) : end;
+  return `${start > 0 ? '… ' : ''}${text.slice(start, end)}${end < text.length ? ' …' : ''}`;
 }
