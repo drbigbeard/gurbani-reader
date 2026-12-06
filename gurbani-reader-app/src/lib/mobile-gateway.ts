@@ -69,6 +69,9 @@ const BHAI_GURDAS_CONTRIBUTORS = [
 ];
 const COMBINED_BHAI_GURDAS_ID = "contributor:combined:bhai-gurdas";
 
+/** Fewer lines than this means the reading database did not install; Guru Granth Sahib alone has over 60,000. */
+const MINIMUM_CORPUS_LINES = 50_000;
+
 export class MobileCorpusGateway {
   private readonly sqlite = new SQLiteConnection(CapacitorSQLite);
   private connection: Promise<SQLiteDBConnection> | null = null;
@@ -146,6 +149,16 @@ export class MobileCorpusGateway {
       perTenThousand: raw && denominator ? (raw / denominator) * 10_000 : null,
       matches: (matches.values ?? []) as unknown as CanonicalLine[],
     };
+  }
+
+  async nextPopulatedAng(ang: number, sourceWorkId = "source:G"): Promise<number | null> {
+    const db = await this.db();
+    const result = await db.query(
+      `SELECT MIN(ang) AS ang FROM canonical_line WHERE source_work_id = ? AND ang >= ?`,
+      [sourceWorkId, ang],
+    );
+    const found = first(result.values).ang;
+    return found === null || found === undefined ? null : numberValue(found);
   }
 
   async getLines(ang = 1, sourceWorkId = "source:G"): Promise<CanonicalLine[]> {
@@ -456,7 +469,7 @@ export class MobileCorpusGateway {
         p.content_type AS contentType, p.content, u.source_work_id AS sourceWorkId,
         COALESCE(u.title, 'Analysed Shabad') AS title,
         COALESCE(MIN(l.ang), 1) AS ang, COALESCE(MIN(c.preferred_name), '') AS contributorName,
-        COALESCE(MIN(l.id), '') AS lineId,
+        '' AS lineId, -- a whole-Shabad match has no single line to open at (P-23)
         COALESCE((SELECT x.gurmukhi FROM canonical_line x WHERE x.text_unit_id = p.text_unit_id ORDER BY x.ang, x.line_order LIMIT 1), '') AS gurmukhi,
         COALESCE((SELECT group_concat(DISTINCT pc.content_type) FROM provider_content pc WHERE pc.text_unit_id = p.text_unit_id), '') AS providerTypes
       FROM provider_content p JOIN text_unit u ON u.id = p.text_unit_id
@@ -1163,6 +1176,39 @@ export class MobileCorpusGateway {
     };
   }
 
+  private ownerLayerPresent: Promise<boolean> | null = null;
+
+  /**
+   * The owner's own text for these lines (line-by-line division of TGGSP passages and
+   * heading renderings). It lives in its own table so a TGGSP refresh cannot overwrite it.
+   */
+  private async ownerLineText(
+    canonicalIds: string[],
+  ): Promise<Map<string, { english: string; transliteration: string; label: string }>> {
+    const found = new Map<string, { english: string; transliteration: string; label: string }>();
+    const db = await this.db();
+    this.ownerLayerPresent ??= db
+      .query("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='owner_line_text'")
+      .then((result) => Boolean(result.values?.length))
+      .catch(() => false);
+    if (!(await this.ownerLayerPresent)) return found;
+    for (let start = 0; start < canonicalIds.length; start += 400) {
+      const batch = canonicalIds.slice(start, start + 400);
+      const result = await db.query(
+        `SELECT canonical_line_id AS lineId,english,transliteration,label FROM owner_line_text
+         WHERE canonical_line_id IN (${batch.map(() => "?").join(",")})`,
+        batch,
+      );
+      for (const row of result.values ?? [])
+        found.set(String(row.lineId), {
+          english: String(row.english),
+          transliteration: String(row.transliteration ?? ""),
+          label: String(row.label || "TGGSP"),
+        });
+    }
+    return found;
+  }
+
   private async enrichTggsp(
     lines: CanonicalLine[],
     preferredCode = "",
@@ -1277,8 +1323,35 @@ export class MobileCorpusGateway {
     const bdbTranslations = new Map(
       bdbRows.map((row) => [String(row.lineId), String(row.content)]),
     );
+    const ownerText = await this.ownerLineText(canonicalIds);
     return lines.map((line) => {
       const translation = translations.get(line.id);
+      const owner = ownerText.get(line.id);
+      if (owner) {
+        // The owner's line-by-line text replaces the passage English on this line. The
+        // provider's Panjabi stays a passage translation and is shown once, on its last line.
+        const fromPassage = translation && String(translation.translationScope) === "passage";
+        const isAnchor = translation ? String(translation.anchorId) === line.id : false;
+        const passagePa = translation ? String(translation.translationPa ?? "") : "";
+        return {
+          ...line,
+          bdbTranslation: line.bdbTranslation || bdbTranslations.get(line.id),
+          tggspTranslation: owner.english,
+          tggspTransliteration:
+            owner.transliteration ||
+            (translation ? String(translation.tggspTransliteration) : undefined),
+          tggspTranslationPa: fromPassage && !isAnchor ? "" : passagePa,
+          tggspTranslationScope: "line" as const,
+          tggspTranslationPaScope: fromPassage ? ("passage" as const) : ("line" as const),
+          tggspPassagePaElsewhere: Boolean(fromPassage && !isAnchor && passagePa),
+          tggspLabel: owner.label,
+          tggspCollectionCode: translation ? String(translation.collectionCode) : undefined,
+          tggspPassageId: translation ? String(translation.passageId) : undefined,
+          tggspPassageAnchorId: translation ? String(translation.anchorId) : undefined,
+          tggspPassageMemberCount: translation ? numberValue(translation.memberCount) : undefined,
+          tggspTerms: terms.get(line.id) ?? [],
+        };
+      }
       return {
         ...line,
         bdbTranslation: line.bdbTranslation || bdbTranslations.get(line.id),
@@ -1342,7 +1415,7 @@ export class MobileCorpusGateway {
     );
     const row = first(counts.values);
     return {
-      buildKind: values.get("build_kind") ?? "unknown",
+      buildKind: this.installComplete ? (values.get("build_kind") ?? "unknown") : "sample-only",
       corpusReleaseId: values.get("corpus_release_id") ?? "",
       providerReleaseId: values.get("provider_release_id") ?? "",
       lineCount: numberValue(row.lineCount),
@@ -1560,7 +1633,7 @@ export class MobileCorpusGateway {
     const facets = searchFacetSql(filters, "l");
     const result = await db.query(
       `SELECT u.id AS textUnitId, u.source_work_id AS sourceWorkId,
-        COALESCE(u.title, 'Analysed Shabad') AS title, MIN(l.id) AS lineId, MIN(l.ang) AS ang,
+        COALESCE(u.title, 'Analysed Shabad') AS title, '' AS lineId, MIN(l.ang) AS ang,
         COALESCE(MIN(c.preferred_name), '') AS contributorName,
         COALESCE((SELECT x.gurmukhi FROM canonical_line x WHERE x.text_unit_id = u.id ORDER BY x.ang, x.line_order LIMIT 1), '') AS gurmukhi,
         COALESCE((SELECT x.transliteration FROM canonical_line x WHERE x.text_unit_id = u.id ORDER BY x.ang, x.line_order LIMIT 1), '') AS transliteration,
@@ -1681,12 +1754,39 @@ export class MobileCorpusGateway {
     this.connection = null;
   }
 
+  /** False when the full reading database could not be installed and only the sample is present. */
+  private installComplete = false;
+
+  /**
+   * Earlier versions each left their own reading database on the phone (about 450 MB a
+   * time). Once the current one is confirmed complete, the old files are deleted. Failures
+   * are ignored: this must never stop the reader from opening.
+   */
+  private async removeOldDatabases(): Promise<void> {
+    try {
+      const listed = await this.sqlite.getDatabaseList();
+      for (const file of listed.values ?? []) {
+        const match = /^(gurbani_reader_v\d+)SQLite\.db$/u.exec(String(file));
+        if (!match || match[1] === MOBILE_DATABASE_NAME) continue;
+        try {
+          const old = await this.sqlite.createConnection(match[1], false, "no-encryption", 1, false);
+          await old.delete();
+          await this.sqlite.closeConnection(match[1], false).catch(() => undefined);
+        } catch {
+          // Leave it; it will be tried again on the next launch.
+        }
+      }
+    } catch {
+      // The platform could not list databases (web): nothing to clean.
+    }
+  }
+
   private db(): Promise<SQLiteDBConnection> {
     if (!this.connection) this.connection = this.open();
     return this.connection;
   }
 
-  private async open(): Promise<SQLiteDBConnection> {
+  private async open(retried = false): Promise<SQLiteDBConnection> {
     const installed = await this.sqlite.isDatabase(MOBILE_DATABASE_NAME);
     if (!installed.result) {
       await this.sqlite.copyFromAssets(false);
@@ -1707,6 +1807,25 @@ export class MobileCorpusGateway {
             false,
           );
     await db.open();
+    // A complete reading database has tens of thousands of lines. If the copy from the app
+    // package was cut short (full storage, interrupted first launch), the table is missing
+    // or empty: copy it again once, replacing the broken file, before anything else.
+    const linesInstalled = await db
+      .query(`SELECT COUNT(*) AS count FROM canonical_line`)
+      .then((result) => numberValue(first(result.values).count))
+      .catch(() => 0);
+    if (linesInstalled < MINIMUM_CORPUS_LINES && Capacitor.isNativePlatform() && !retried) {
+      try {
+        await db.close();
+        await this.sqlite.closeConnection(MOBILE_DATABASE_NAME, false);
+        await this.sqlite.copyFromAssets(true);
+      } catch {
+        // Fall through: the second attempt below reports the outcome.
+      }
+      return this.open(true);
+    }
+    this.installComplete = linesInstalled >= MINIMUM_CORPUS_LINES;
+    if (this.installComplete) void this.removeOldDatabases();
     await this.ensureSchemaV2(db);
     await db.execute(MOBILE_SCHEMA_SQL, true);
     await db.run(`INSERT OR REPLACE INTO metadata(key, value) VALUES (?, ?)`, [

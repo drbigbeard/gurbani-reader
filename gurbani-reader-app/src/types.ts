@@ -68,6 +68,12 @@ export interface CanonicalLine {
   tggspPassageId?: string;
   tggspPassageMemberCount?: number;
   tggspPassageAnchorId?: string;
+  /** Set when the Panjabi shown on this line is the translation of the whole passage. */
+  tggspTranslationPaScope?: "line" | "passage";
+  /** True when the passage has Panjabi that is shown on its last line, not on this one. */
+  tggspPassagePaElsewhere?: boolean;
+  /** Name shown beside the translation. Text from the owner layer carries its own label. */
+  tggspLabel?: string;
   tggspTerms?: TggspLineTerm[];
 }
 

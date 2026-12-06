@@ -19,8 +19,8 @@ function fixture() {
 }
 
 test('the pinned release is the database shipped in RC5', () => {
-  assert.equal(RELEASE_DB.databaseSha256, 'c0ff375324f823013917e0abe94a42a075e5ba81bd58f6dde16ed30fc4a4f687');
-  assert.match(RELEASE_DB.url, /^https:\/\/github\.com\/drbigbeard\/gurbani-reader\/releases\/download\/corpus-v11\.1-2026-12\//);
+  assert.equal(RELEASE_DB.databaseSha256, 'f79303e3ac66279a6f09dd0d9102f602efbf6b20e9b716a9c898094c358989a6');
+  assert.match(RELEASE_DB.url, /^https:\/\/github\.com\/drbigbeard\/gurbani-reader\/releases\/download\/corpus-v11\.2-2026-12\//);
 });
 
 test('a verified archive is installed, and a second run reuses it', async () => {

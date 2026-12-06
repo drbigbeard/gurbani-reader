@@ -14,6 +14,7 @@ import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { WORDS, houseStyle, houseStyleJson } from './tggsp-house-style.mjs';
+import { applyOwnerLayer } from './apply-owner-layer.mjs';
 import { DatabaseSync } from 'node:sqlite';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -29,6 +30,10 @@ const includeUnpublished = process.argv.includes('--include-unpublished');
 const releaseCollections = (process.argv.find(arg => arg.startsWith('--release-collections='))?.split('=')[1] ?? '')
   .split(',').map(code => code.trim()).filter(Boolean);
 const skipHouseStyle = process.argv.includes('--no-house-style');
+// The owner's manual work (line division, headings, corrections). Applied last, so it always wins.
+const ownerLayerPath = resolve(process.argv.find(arg => arg.startsWith('--owner-layer='))?.split('=')[1]
+  ?? resolve(here, '../data/owner-layer/tggsp-owner-layer.json'));
+const skipOwnerLayer = process.argv.includes('--no-owner-layer');
 const provider = readJson('tggsp-provider.json');
 const enrichment = readJson('tggsp-mobile-enrichment.json');
 
@@ -258,7 +263,19 @@ if (!skipHouseStyle) {
   restyle('tggsp_line_term', 'id', ['meaning_en', 'grammar_en', 'etymology_en']);
   restyle('glossary_entry', 'id', ['content'], "content LIKE '%\"language\":\"english\"%'", houseStyleJson);
 }
+// ── 6. Owner layer: the owner's manual work, applied on top of whatever TGGSP supplied ──
+let ownerLayerReport = { applied: false };
+if (!skipOwnerLayer && existsSync(ownerLayerPath)) {
+  const layer = JSON.parse(readFileSync(ownerLayerPath, 'utf8'));
+  ownerLayerReport = { applied: true, workbookSha256: layer.source?.workbookSha256, ...applyOwnerLayer(db, layer) };
+} else db.exec('DROP TABLE IF EXISTS owner_line_text');
+// Every search result looks up which TGGSP layers its Shabad has. Without this index that
+// lookup read the whole provider table once per result (up to 9 seconds for a common phrase).
+db.exec('CREATE INDEX IF NOT EXISTS idx_provider_content_unit ON provider_content(text_unit_id, content_type)');
 const metadata = db.prepare('INSERT OR REPLACE INTO metadata(key,value) VALUES (?,?)');
+metadata.run('owner_layer', ownerLayerReport.applied
+  ? `workbook ${String(ownerLayerReport.workbookSha256).slice(0, 12)}: ${ownerLayerReport.passagesDivided} passages divided, ${ownerLayerReport.headingLines} heading lines`
+  : 'none');
 metadata.run('tggsp_house_style', skipHouseStyle ? 'none' : `owner spelling and spacing: ${WORDS.map(([from, to]) => `${from}>${to}`).join(', ')}`);
 metadata.run('tggsp_owner_released_collections', releaseCollections.join(','));
 metadata.run('schema_release', 'v11');
@@ -290,6 +307,7 @@ const summary = {
   publication,
   passageRepair,
   houseStyle: houseStyleReport,
+  ownerLayer: ownerLayerReport,
   steps: { v5, v9, v10 },
 };
 db.close();

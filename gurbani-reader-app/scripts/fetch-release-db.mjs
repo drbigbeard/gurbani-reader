@@ -14,9 +14,9 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 
 export const RELEASE_DB = {
-  url: 'https://github.com/drbigbeard/gurbani-reader/releases/download/corpus-v11.1-2026-12/gurbani_reader_v11SQLite.db.gz',
-  archiveSha256: '3e7033bd717020e3cd5c5db562ca27179c854bc90b54cd280dc758fbb02c16f6',
-  databaseSha256: 'c0ff375324f823013917e0abe94a42a075e5ba81bd58f6dde16ed30fc4a4f687',
+  url: 'https://github.com/drbigbeard/gurbani-reader/releases/download/corpus-v11.2-2026-12/gurbani_reader_v11SQLite.db.gz',
+  archiveSha256: '3db4f5c73f65cb76783559a9aebb546924c95de0047dccfcd118c39e0757e199',
+  databaseSha256: 'f79303e3ac66279a6f09dd0d9102f602efbf6b20e9b716a9c898094c358989a6',
 };
 
 export async function sha256File(path) {

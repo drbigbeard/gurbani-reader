@@ -9,6 +9,8 @@ export interface CorpusGateway {
   resolveCandidates(query: string): Promise<SearchCandidate[]>;
   exactWordStats(gurmukhi: string, filters?: SearchFilters): Promise<WordStats>;
   getLines(ang?: number, sourceWorkId?: string): Promise<CanonicalLine[]>;
+  /** The first Ang at or after the given one that has lines. Some sources have text on few Angs. */
+  nextPopulatedAng?(ang: number, sourceWorkId?: string): Promise<number | null>;
   sources(): Promise<SourceWorkOption[]>;
   corpusInfo(): Promise<CorpusInfo>;
   rankedForms(limit?: number, sourceWorkId?: string): Promise<RankedForm[]>;

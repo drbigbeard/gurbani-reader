@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useState } from "react";
+import { Capacitor } from "@capacitor/core";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Chrome } from "./components/Chrome";
 import { DataFooter, EmptyMetric, PageHeading } from "./components/Common";
@@ -12,7 +13,7 @@ import { Icon } from "./components/Icon";
 import { ProviderLayers } from "./components/ProviderLayers";
 import { SearchBar } from "./components/SearchBar";
 import { TextControls } from "./components/TextControls";
-import { exportBackup, parseBackup } from "./lib/backup";
+import { describePersonal, exportBackup, parseBackup } from "./lib/backup";
 import {
   defaultBrowseFilters,
   defaultSearchFilters,
@@ -36,6 +37,7 @@ import type {
 } from "./lib/persistence";
 import { scoreSearchCandidate } from "./lib/search-core";
 import { heardConfidence, identifyHeard } from "./lib/heard-match";
+import { translationPlan } from "./lib/translation-plan";
 import {
   activeVoiceRoute,
   listenForSearch,
@@ -322,11 +324,23 @@ export default function App() {
     const next = Math.max(1, Math.min(currentSource?.maxAng ?? 1430, Math.trunc(value)));
     setBusy(true);
     try {
-      setAng(next);
-      setAngLines(await corpusGateway.getLines(next, sourceWorkId));
+      // Some sources (Dasam Granth in this release) have text on only some Angs. Rather than
+      // show an empty page, move to the next Ang that has lines and say so.
+      let shown = next;
+      let found = await corpusGateway.getLines(next, sourceWorkId);
+      if (!found.length && corpusGateway.nextPopulatedAng) {
+        const populated = await corpusGateway.nextPopulatedAng(next, sourceWorkId);
+        if (populated !== null && populated !== next) {
+          shown = populated;
+          found = await corpusGateway.getLines(populated, sourceWorkId);
+          setMessage(`Ang ${next} has no text in this release. Showing Ang ${populated}, the next one that has.`);
+        } else if (populated === null) setMessage(`There is no text at or after Ang ${next} in this release.`);
+      }
+      setAng(shown);
+      setAngLines(found);
       setPersonal((p) => ({
         ...p,
-        lastAngBySource: { ...p.lastAngBySource, [sourceWorkId]: next },
+        lastAngBySource: { ...p.lastAngBySource, [sourceWorkId]: shown },
       }));
       navigate("read");
     } catch {
@@ -671,6 +685,16 @@ export default function App() {
   async function importFile(file: File) {
     try {
       const backup = parseBackup(await file.text());
+      // Importing replaces everything saved on this phone, so say exactly what and ask first.
+      const exported = new Date(backup.exportedAt);
+      const when = Number.isNaN(exported.getTime()) ? "unknown date" : exported.toLocaleDateString();
+      const agreed = window.confirm(
+        `Replace what is saved on this phone?\n\nOn this phone now: ${describePersonal(personal)}.\nIn the backup (${when}): ${describePersonal(backup.personal)}.\n\nThe backup replaces everything on this phone. This cannot be undone.`,
+      );
+      if (!agreed) {
+        setMessage("Import cancelled. Nothing was changed.");
+        return;
+      }
       setPersonal({ ...defaultPersonalData, ...backup.personal });
       setPreferences({
         ...defaultPreferences,
@@ -681,8 +705,8 @@ export default function App() {
         },
       });
       setMessage("Backup imported.");
-    } catch {
-      setError("That file is not a valid Shabad Sojhi backup.");
+    } catch (error) {
+      setError(error instanceof Error && error.message ? error.message : "That file is not a valid Shabad Sojhi backup.");
     }
   }
 
@@ -737,6 +761,15 @@ export default function App() {
         )}
         {busy && <div className="busy">Opening…</div>}
         {exitHint && <div className="exit-hint">You’re already at Home</div>}
+        {info && (info.buildKind === "sample-only" || info.buildKind === "technical_fixture") && (
+          <div className="error" role="alert">
+            <b>The Gurbani text is not installed.</b> You are seeing a
+            three-line sample, not the scripture.{" "}
+            {Capacitor.isNativePlatform()
+              ? "Free up at least 1 GB of storage, then close and reopen the app. If this stays, reinstall the app."
+              : "The full text is only in the phone apps."}
+          </div>
+        )}
         {message && (
           <div className="success" role="status">
             {message}
@@ -1529,6 +1562,7 @@ function ReaderLines({
   | "matchedLineId"
 > & { lines: CanonicalLine[]; sections?: Map<number, BaniSection> }) {
   const study = preferences.readerMode === "study";
+  const visibleLineIds = useMemo(() => new Set(lines.map((line) => line.id)), [lines]);
   useEffect(() => {
     if (!matchedLineId) return;
     window.setTimeout(
@@ -1553,17 +1587,10 @@ function ReaderLines({
           line.tggspTransliteration
             ? line.tggspTransliteration
             : line.transliteration;
-        const hasTggspTranslation = Boolean(
-          line.tggspTranslation || line.tggspTranslationPa,
-        );
-        const useTggsp =
-          preferences.translationSource === "tggsp" && hasTggspTranslation;
-        const showPassageTranslation =
-          line.tggspTranslationScope !== "passage" ||
-          line.id === line.tggspPassageAnchorId;
-        const showBaniDb =
-          preferences.translationSource === "banidb" ||
-          (preferences.translationSource === "tggsp" && !hasTggspTranslation);
+        const shown = translationPlan(line, preferences, visibleLineIds);
+        const useTggsp = shown.tggspChosen;
+        const showPassageTranslation = shown.tggspHere;
+        const showBaniDb = shown.baniDb;
         return (
           <div
             className={`reading-line-group ${useTggsp && line.tggspTranslationScope === "passage" ? "passage-member" : ""}`}
@@ -1578,7 +1605,7 @@ function ReaderLines({
             <div
               id={`line-${safeId(line.id)}`}
               className={`reader-line ${line.id === matchedLineId ? "matched-line" : ""}`}
-              onClick={() => !study && setActiveLine(line)}
+              onClick={() => setActiveLine(line)}
               style={{ lineHeight: preferences.lineSpacing }}
             >
               <p
@@ -1602,6 +1629,7 @@ function ReaderLines({
               )}
               {useTggsp && showPassageTranslation && (
                 <div className="translation-block tggsp-translation">
+                  <span className="provider-label">{line.tggspLabel ?? "TGGSP"}</span>
                   {line.tggspTranslationScope === "passage" && (
                     <small>
                       Translation of the preceding{" "}
@@ -1620,6 +1648,15 @@ function ReaderLines({
                       </p>
                     )}
                   {preferences.tggspLanguage !== "english" &&
+                    line.tggspTranslationPa &&
+                    line.tggspTranslationScope !== "passage" &&
+                    line.tggspTranslationPaScope === "passage" && (
+                      <small>
+                        Panjabi translation of the preceding{" "}
+                        {line.tggspPassageMemberCount} Gurbani lines
+                      </small>
+                    )}
+                  {preferences.tggspLanguage !== "english" &&
                     line.tggspTranslationPa && (
                       <p
                         className="translation panjabi"
@@ -1634,6 +1671,11 @@ function ReaderLines({
               )}
               {showBaniDb && line.bdbTranslation && (
                 <div className="translation-block banidb-translation">
+                  <span className="provider-label">
+                    {preferences.translationSource === "tggsp"
+                      ? "BaniDB (no TGGSP English for this line)"
+                      : "BaniDB"}
+                  </span>
                   <p
                     className="translation"
                     style={{
@@ -2396,9 +2438,16 @@ function RaagView({
         }}
       />
       <UnitList units={units} openSabad={openSabad} />
-      <button className="load-more" onClick={() => void more()}>
-        Load more
-      </button>
+      {units.length < raag.unitCount && selected.length === 0 && (
+        <button className="load-more" onClick={() => void more()}>
+          Load more
+        </button>
+      )}
+      {selected.length > 0 && units.length > 0 && units.length % 50 === 0 && (
+        <button className="load-more" onClick={() => void more()}>
+          Load more
+        </button>
+      )}
     </section>
   );
 }
@@ -2609,8 +2658,7 @@ function SearchView(p: SearchViewProps) {
     <section>
       <div className="search-heading">
         <PageHeading eyebrow="Universal search" title="Search Gurbani">
-          Search words, spoken or typed Roman phrases, English, and Gurmukhi
-          first-letter sequences.
+          Type, speak, or let the phone listen.
         </PageHeading>
         <FilterButton
           count={searchFilterCount(p.filters)}
@@ -2625,6 +2673,12 @@ function SearchView(p: SearchViewProps) {
         notify={p.notify}
         fail={p.fail}
         showVoiceLanguage
+      />
+      <IdentifyKeertan
+        personal={p.personal}
+        setPersonal={p.setPersonal}
+        openSabad={p.openSabad}
+        notify={p.notify}
       />
       <div className="search-mode-tabs">
         <button className="active">Gurbani search</button>
@@ -2650,9 +2704,11 @@ function SearchView(p: SearchViewProps) {
             {item.label} <Icon name="close" />
           </button>
         ))}
-        <button className="save-scope" onClick={p.saveSearch}>
-          Save search
-        </button>
+        {p.query.trim() && (
+          <button className="save-scope" onClick={p.saveSearch}>
+            Save search
+          </button>
+        )}
       </div>
       <FilterSheet
         open={filterOpen}
@@ -2724,7 +2780,7 @@ function SearchView(p: SearchViewProps) {
           </div>
         </section>
       )}
-      <section>
+      <section hidden={!p.query.trim()}>
         <h2>
           {p.response.query === p.query.trim() ? "Matches" : "Live shortlist"}
         </h2>
@@ -2777,14 +2833,6 @@ function SearchView(p: SearchViewProps) {
             <Icon name="rate_review" /> Report a missing theme result
           </button>
         </section>
-      )}
-      {p.showExperimental && (
-        <IdentifyKeertan
-          personal={p.personal}
-          setPersonal={p.setPersonal}
-          openSabad={p.openSabad}
-          notify={p.notify}
-        />
       )}
       <FeedbackComposer
         open={feedbackKind !== null}
@@ -2961,38 +3009,43 @@ function IdentifyKeertan({
     }
   };
   return (
-    <details className="panel experimental-keertan">
-      <summary>
-        <span className="experimental-badge">Experimental</span> Identify
-        playing Keertan
-      </summary>
-      <p>
-        Let the microphone listen for a sung line. Every recognised transcript
-        is searched. If the device recogniser cannot understand Punjabi, the
-        app can securely transcribe a short recording through the enhanced
-        service after asking you first; Shabad Sojhi does not retain the audio.
-      </p>
-      <label>
-        Audio source
-        <select
-          value={source}
-          onChange={(event) => setSource(event.target.value as typeof source)}
-        >
-          <option value="nearby-audio">Playing nearby</option>
-          <option value="same-device-speaker">Playing on this phone</option>
-        </select>
-      </label>
-      {source === "same-device-speaker" && (
-        <p className="notice">
-          Phones may suppress audio played by the same device, especially
-          through headphones. Playing the Keertan through the phone speaker or
-          a nearby speaker is more reliable in this beta.
-        </p>
-      )}
-      <button onClick={() => void identify()}>
+    <section className="panel listen-panel" aria-label="Listen to Gurbani or Keertan">
+      <button className="listen-button" onClick={() => void identify()}>
         <Icon name={listening ? "stop_circle" : "hearing"} />{" "}
-        {listening ? "Stop listening" : "Listen and identify"}
+        {listening ? "Stop listening" : "Listen to Gurbani or Keertan"}
       </button>
+      <p className="listen-note">
+        {listening
+          ? "Listening for about 12 seconds. Hold the phone towards the sound."
+          : "Finds the Shabad being recited or sung near you."}
+      </p>
+      <details className="listen-options">
+        <summary>Where the audio goes, and options</summary>
+        <p>
+          The sound is turned into text by a speech service, so it is sent off
+          this phone: to Google on Android, to Apple on iPhone where Apple
+          supports Punjabi, or to the Shabad Sojhi enhanced Punjabi service
+          (which uses Google Cloud) if you have allowed it. Shabad Sojhi does
+          not keep the audio. The matching against Gurbani happens on this
+          phone.
+        </p>
+        <label>
+          Audio source
+          <select
+            value={source}
+            onChange={(event) => setSource(event.target.value as typeof source)}
+          >
+            <option value="nearby-audio">Playing nearby</option>
+            <option value="same-device-speaker">Playing on this phone</option>
+          </select>
+        </label>
+        {source === "same-device-speaker" && (
+          <p className="notice">
+            Phones may suppress audio played by the same device, especially
+            through headphones. A nearby speaker is more reliable.
+          </p>
+        )}
+      </details>
       {error && (
         <p className="error" role="alert">
           {error}
@@ -3069,7 +3122,7 @@ function IdentifyKeertan({
         }}
         onClose={() => setFeedbackOpen(false)}
       />
-    </details>
+    </section>
   );
 }
 
@@ -3724,7 +3777,7 @@ function Settings({
                 }))
               }
             />{" "}
-            Show TGGSP theme suggestions and Identify Keertan
+            Show TGGSP theme suggestions
           </label>
           <p className="notice">
             Experimental results are clearly labelled and never replace ordinary
@@ -3843,8 +3896,8 @@ function Settings({
             />
           </label>
           <small>
-            Import validates the backup, then replaces local personal data and
-            preferences.
+            Import checks the file, shows what it will replace, and asks before
+            replacing your saved data and preferences.
           </small>
         </section>
       </div>
@@ -4158,7 +4211,7 @@ const helpTopics = [
     section: "Quick start",
     title: "Find something you remember",
     icon: "search",
-    body: "Open Search. Type a Gurmukhi, Roman or English phrase, tap the microphone to speak it, or tap ਕ for the built-in Gurmukhi keyboard. Suggestions update as you type; open a result to see the complete Shabad at the matched line.",
+    body: "Open Search. Type a Gurmukhi, Roman or English phrase, tap the microphone to speak it (your speech is sent to the phone's speech service to be turned into text), or tap ਕ for the built-in Gurmukhi keyboard. Suggestions update as you type; open a result to see the complete Shabad at the matched line.",
   },
   {
     section: "Find Gurbani",
@@ -4168,9 +4221,9 @@ const helpTopics = [
   },
   {
     section: "Find Gurbani",
-    title: "Identify nearby Keertan (experimental)",
+    title: "Listen to Gurbani or Keertan",
     icon: "graphic_eq",
-    body: "In Search, open Identify Keertan. Let the microphone hear a sung phrase, then review the transcript and ranked Shabad candidates. Results are suggestions because singing, accompaniment and background audio can reduce recognition accuracy.",
+    body: "In Search, tap Listen to Gurbani or Keertan and hold the phone towards the sound for about 12 seconds. The app shows what it heard and the most likely Shabads, marked strong, likely or possible. The sound is sent to a speech service to be turned into text (Google on Android; Apple or the enhanced Punjabi service on iPhone); the matching happens on your phone. Singing with instruments is much harder to recognise than recitation.",
   },
   {
     section: "Read Gurbani",
@@ -4188,7 +4241,7 @@ const helpTopics = [
     section: "Understand Gurbani",
     title: "Recognise BaniDB and TGGSP content",
     icon: "layers",
-    body: "The rail beside each layer identifies its source without repeating a provider label on every line. TGGSP is used where mapped; BaniDB supplies the broader installed text, transliteration and baseline translation. Some TGGSP translations apply to a whole passage and therefore remain after that passage.",
+    body: "Each translation names its source: TGGSP or BaniDB. TGGSP is used where it has text; where it has no English for a line, BaniDB's English is shown instead so nothing is left blank. Some TGGSP translations apply to a whole passage and are shown after its last line.",
   },
   {
     section: "Save and reflect",
@@ -4212,7 +4265,7 @@ const helpTopics = [
     section: "Beta feedback",
     title: "Correct a result and share feedback",
     icon: "rate_review",
-    body: "Search, voice, Identify Keertan and experimental theme results each have a contextual correction action. Choose the intended Shabad or find it manually, then review records under Settings → Feedback. Records stay on this device and are exported separately from bookmarks and reflections. They are reviewed before changing search.",
+    body: "Search, voice, Listen and experimental theme results each have a contextual correction action. Choose the intended Shabad or find it manually, then review records under Settings → Feedback. Records stay on this device and are exported separately from bookmarks and reflections. They are reviewed before changing search.",
   },
 ];
 
