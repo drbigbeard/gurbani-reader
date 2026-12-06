@@ -47,3 +47,14 @@ test('no TGGSP at all: BaniDB', () => {
   assert.deepEqual(translationPlan({ id: 'a', bdbTranslation: 'B' }, tggsp(), onScreen('a')), { tggspChosen: false, tggspHere: false, baniDb: true });
   assert.equal(translationPlan({ id: 'a' }, tggsp(), onScreen('a')).baniDb, false);
 });
+
+test('one sentence for two Gurbani lines: shown once, on the second line, never BaniDB above it', () => {
+  const first = { id: 'a', tggspTranslation: '', tggspTranslationScope: 'line' as const, tggspCoveredByLineId: 'b', bdbTranslation: 'BaniDB a' };
+  const second = { id: 'b', tggspTranslation: 'One sentence for both lines.', tggspTranslationScope: 'line' as const, bdbTranslation: 'BaniDB b' };
+  const tggsp = { translationSource: 'tggsp', tggspLanguage: 'english' };
+  const both = new Set(['a', 'b']);
+  assert.deepEqual(translationPlan(first, tggsp, both), { tggspChosen: true, tggspHere: false, baniDb: false });
+  assert.deepEqual(translationPlan(second, tggsp, both), { tggspChosen: true, tggspHere: true, baniDb: false });
+  // The second line is on the next Ang: the first line must not be left bare.
+  assert.equal(translationPlan(first, tggsp, new Set(['a'])).baniDb, true);
+});

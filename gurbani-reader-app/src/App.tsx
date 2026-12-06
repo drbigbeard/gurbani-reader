@@ -1,5 +1,5 @@
 import { Capacitor } from "@capacitor/core";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Chrome } from "./components/Chrome";
 import { DataFooter, EmptyMetric, PageHeading } from "./components/Common";
@@ -126,6 +126,8 @@ export default function App() {
   >([]);
   const [searchBanis, setSearchBanis] = useState<BaniSummary[]>([]);
   const [browseTab, setBrowseTab] = useState<BrowseTab>("banis");
+  // Counts presses of Listen on Home, so Search starts listening when it opens.
+  const [listenRequest, setListenRequest] = useState(0);
   const [browseFilter, setBrowseFilter] = useState("");
   const [selectedWord, setSelectedWord] = useState("ਹਰਿ");
   const [wordStats, setWordStats] = useState<WordStats | null>(null);
@@ -719,6 +721,7 @@ export default function App() {
     openWord,
     setActiveLine,
     matchedLineId,
+    goBack: back,
   };
   const readerColours = accessibleReaderColours(preferences);
   const toggleSavedBani = (id: string) => {
@@ -805,8 +808,10 @@ export default function App() {
             openBani={openBani}
             openSabad={openSabad}
             openSources={() => navigate("sources")}
-            preferences={preferences}
-            setPreferences={setPreferences}
+            listen={() => {
+              setListenRequest((count) => count + 1);
+              navigate("search");
+            }}
             currentAng={ang}
             maxAng={currentSource?.maxAng ?? 1430}
             banis={searchBanis}
@@ -895,6 +900,8 @@ export default function App() {
         )}
         {screen === "search" && (
           <SearchView
+            key={`search-${listenRequest}`}
+            listenRequest={listenRequest}
             query={query}
             setQuery={(value) => {
               setQuery(value);
@@ -1101,6 +1108,8 @@ type CommonReader = {
   openWord: (word: string, filters?: SearchFilters) => Promise<void>;
   setActiveLine: (line: CanonicalLine | null) => void;
   matchedLineId: string | null;
+  /** Leaves the reading screen (the slim reading bar carries its own back button). */
+  goBack: () => void;
 };
 
 function Home({
@@ -1119,8 +1128,7 @@ function Home({
   openBani,
   openSabad,
   openSources,
-  preferences,
-  setPreferences,
+  listen,
   currentAng,
   maxAng,
   banis,
@@ -1140,8 +1148,8 @@ function Home({
   openBani: (v: BaniSummary) => Promise<void>;
   openSabad: (id: string, lineId?: string | null) => Promise<void>;
   openSources: () => void;
-  preferences: ReaderPreferences;
-  setPreferences: CommonReader["setPreferences"];
+  /** Opens Search and starts listening to what is being recited or sung. */
+  listen: () => void;
   currentAng: number;
   maxAng: number;
   banis: BaniSummary[];
@@ -1167,11 +1175,6 @@ function Home({
       window.clearTimeout(timer);
     };
   }, [query]);
-  const order = (
-    preferences.homeOrder?.length
-      ? preferences.homeOrder
-      : defaultPreferences.homeOrder
-  ).filter((item) => !preferences.hiddenHomeModules?.includes(item));
   const q = fold(query);
   const baniSuggestions = q
     ? banis
@@ -1183,187 +1186,91 @@ function Home({
         )
         .slice(0, 3)
     : [];
-  const modules: Record<HomeModule, ReactNode> = {
-    search: (
-      <section className="home-module" key="search">
-        <h2>Search Gurbani</h2>
-        <SearchBar
-          value={query}
-          onChange={setQuery}
-          onSubmit={runSearch}
-          onVoice={runVoice}
-          notify={notify}
-          fail={fail}
-        />
-        {(baniSuggestions.length > 0 || preview.results.length > 0) && (
-          <div className="live-preview" role="listbox">
-            <small>Suggestions</small>
-            {baniSuggestions.map((row) => (
-              <button key={row.id} onClick={() => void openBani(row)}>
-                <span className="suggestion-type">Bani</span>
-                <b>{baniDisplayName(row)}</b>
-              </button>
-            ))}
-            {preview.results.slice(0, 4).map((row) => (
-              <button
-                key={row.id}
-                onClick={() =>
-                  row.textUnitId && void openSabad(row.textUnitId, row.lineId)
-                }
-              >
-                <span className="gurmukhi">{row.gurmukhi}</span>
-                <span>{row.subtitle}</span>
-              </button>
-            ))}
-            <button onClick={() => void runSearch()}>See all matches →</button>
-          </div>
-        )}
-      </section>
-    ),
-    banis: (
-      <button
-        className="home-feature"
-        key="banis"
-        onClick={() => showBrowse("banis")}
-      >
-        <b>All Banis</b>
-        <span>Nitnem, Saved Banis, Vaars and life-event readings</span>
-      </button>
-    ),
-    ang: (
-      <form
-        className="ang-jump home-module"
-        key="ang"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void loadAng(Number(ang));
-        }}
-      >
-        <label>
-          Go directly to Ang{" "}
-          <span className="number-with-limit">
+  return (
+    <section className="home">
+      <PageHeading eyebrow="" title="Shabad Sojhi" />
+      <div className="home-top">
+        <button className="home-continue" onClick={continueReading}>
+          <small>Continue reading</small>
+          <b>{resumeTitle}</b>
+        </button>
+        <button className="home-listen" onClick={listen}>
+          <Icon name="hearing" />
+          <b>Listen</b>
+          <small>Find what is being recited or sung</small>
+        </button>
+      </div>
+      <SearchBar
+        value={query}
+        onChange={setQuery}
+        onSubmit={runSearch}
+        onVoice={runVoice}
+        notify={notify}
+        fail={fail}
+      />
+      {(baniSuggestions.length > 0 || preview.results.length > 0) && (
+        <div className="live-preview" role="listbox">
+          {baniSuggestions.map((row) => (
+            <button key={row.id} onClick={() => void openBani(row)}>
+              <span className="suggestion-type">Bani</span>
+              <b>{baniDisplayName(row)}</b>
+            </button>
+          ))}
+          {preview.results.slice(0, 4).map((row) => (
+            <button
+              key={row.id}
+              onClick={() =>
+                row.textUnitId && void openSabad(row.textUnitId, row.lineId)
+              }
+            >
+              <span className="gurmukhi">{row.gurmukhi}</span>
+              <span>{row.subtitle}</span>
+            </button>
+          ))}
+          <button onClick={() => void runSearch()}>See all matches →</button>
+        </div>
+      )}
+      <div className="home-grid">
+        <button onClick={() => showBrowse("banis")}>
+          <Icon name="menu_book" />
+          <b>Banis</b>
+        </button>
+        <form
+          className="home-ang"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void loadAng(Number(ang));
+          }}
+        >
+          <label>
+            <b>Ang</b>
             <input
               inputMode="numeric"
               aria-label={`Ang number out of ${maxAng}`}
               value={ang}
+              onFocus={(e) => e.target.select()}
               onChange={(e) => setAng(e.target.value)}
             />
-            <small>/{maxAng}</small>
-          </span>
-        </label>
-        <button>Open</button>
-      </form>
-    ),
-    dictionary: (
-      <button
-        className="home-feature"
-        key="dictionary"
-        onClick={openDictionary}
-      >
-        <b>Dictionary</b>
-        <span>Gurmukhi, Roman and experimental English concepts</span>
-      </button>
-    ),
-    recent: (
-      <button className="recent-card" key="recent" onClick={continueReading}>
-        <span>Continue reading</span>
-        <b>{resumeTitle} →</b>
-      </button>
-    ),
-    explore: (
-      <div className="quick-grid" key="explore">
-        <button onClick={() => showBrowse("contributors")}>
-          <b>Contributors</b>
-          <span>All contributors and their Shabads</span>
+          </label>
+          <button>Go</button>
+        </form>
+        <button onClick={openDictionary}>
+          <Icon name="dictionary" />
+          <b>Dictionary</b>
         </button>
         <button onClick={() => showBrowse("raags")}>
+          <Icon name="music_note" />
           <b>Raags</b>
-          <span>Counts and contributor filters</span>
+        </button>
+        <button onClick={() => showBrowse("contributors")}>
+          <Icon name="group" />
+          <b>Contributors</b>
         </button>
         <button onClick={() => showBrowse("words")}>
-          <b>Word frequency</b>
-          <span>Complete ranked index</span>
+          <Icon name="sort_by_alpha" />
+          <b>Words</b>
         </button>
       </div>
-    ),
-  };
-  const move = (item: HomeModule, delta: number) =>
-    setPreferences((p) => {
-      const next = [...p.homeOrder];
-      const at = next.indexOf(item),
-        to = Math.max(0, Math.min(next.length - 1, at + delta));
-      next.splice(at, 1);
-      next.splice(to, 0, item);
-      return { ...p, homeOrder: next };
-    });
-  const firstReaderIndex = Math.min(
-    ...["ang", "recent"]
-      .map((item) => order.indexOf(item as HomeModule))
-      .filter((index) => index >= 0),
-  );
-  return (
-    <section>
-      <PageHeading
-        eyebrow="Personal reading & understanding"
-        title="Shabad Sojhi"
-      >
-        Read continuously, find exact forms, and explore by Bani, contributor or
-        Raag.
-      </PageHeading>
-      <CoachTip
-        id="home-search"
-        preferences={preferences}
-        setPreferences={setPreferences}
-        title="Find Gurbani from the words you remember"
-      >
-        Tap <Icon name="mic" /> to speak, or <span className="gurmukhi">ਕ</span> for the built-in Gurmukhi keyboard. Roman spelling is supported too.
-      </CoachTip>
-      {order.map((item, index) =>
-        item === "ang" || item === "recent" ? (
-          index === firstReaderIndex ? (
-            <div className="home-reader-row" key="reading-shortcuts">
-              {order.includes("ang") && modules.ang}
-              {order.includes("recent") && modules.recent}
-            </div>
-          ) : null
-        ) : (
-          modules[item]
-        ),
-      )}
-      <details className="home-customise">
-        <summary>Customise Home</summary>
-        {preferences.homeOrder.map((item) => (
-          <div key={item}>
-            <label>
-              <input
-                type="checkbox"
-                checked={!preferences.hiddenHomeModules.includes(item)}
-                onChange={() =>
-                  setPreferences((p) => ({
-                    ...p,
-                    hiddenHomeModules: p.hiddenHomeModules.includes(item)
-                      ? p.hiddenHomeModules.filter((x) => x !== item)
-                      : [...p.hiddenHomeModules, item],
-                  }))
-                }
-              />
-              {homeModuleLabel(item)}
-            </label>
-            <button
-              aria-label={`Move ${item} up`}
-              onClick={() => move(item, -1)}
-            >
-              ↑
-            </button>
-            <button
-              aria-label={`Move ${item} down`}
-              onClick={() => move(item, 1)}
-            >
-              ↓
-            </button>
-          </div>
-        ))}
-      </details>
       <button className="source-guide-link" onClick={openSources}>
         How the texts and translations work
       </button>
@@ -1408,49 +1315,82 @@ function AngReader({
   loadAng: (n: number) => Promise<void>;
 } & CommonReader) {
   const [jump, setJump] = useState(String(ang));
-  useEffect(() => setJump(String(ang)), [ang]);
+  const [jumping, setJumping] = useState(false);
+  useEffect(() => {
+    setJump(String(ang));
+    setJumping(false);
+  }, [ang]);
+  const pager = (
+    <div className="pager">
+      <button disabled={ang <= 1} onClick={() => void loadAng(ang - 1)}>
+        ← Ang {ang - 1}
+      </button>
+      <button disabled={ang >= maxAng} onClick={() => void loadAng(ang + 1)}>
+        Ang {ang + 1} →
+      </button>
+    </div>
+  );
   return (
     <section>
-      <div className="reader-heading">
-        <PageHeading eyebrow="Continuous reading" title={`Ang ${ang}`}>
-          Read without interruptions; tap a line only when you want actions.
-        </PageHeading>
-        <form
-          className="compact-ang"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void loadAng(Number(jump));
-          }}
-        >
-          <span className="number-with-limit">
-            <input
-              aria-label={`Ang number out of ${maxAng}`}
-              inputMode="numeric"
-              value={jump}
-              onChange={(e) => setJump(e.target.value)}
-            />
-            <small>/{maxAng}</small>
-          </span>
-          <button>Go</button>
-        </form>
-      </div>
-      <CoachTip id="reader-controls" preferences={props.preferences} setPreferences={props.setPreferences} title="Read or open deeper study tools">
-        Read keeps actions out of the way. Choose Study, then tap a line to bookmark, reflect, collect or explore a word. Aa controls appearance; Layers controls translations and analysis.
-      </CoachTip>
       <TextControls
         preferences={props.preferences}
         setPreferences={props.setPreferences}
-      />
-      <div className="pager">
-        <button disabled={ang <= 1} onClick={() => void loadAng(ang - 1)}>
-          ← Previous
+        onBack={props.goBack}
+        title={
+          jumping ? (
+            <form
+              className="bar-jump"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setJumping(false);
+                void loadAng(Number(jump));
+              }}
+            >
+              <input
+                autoFocus
+                aria-label={`Ang number out of ${maxAng}`}
+                inputMode="numeric"
+                value={jump}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => setJump(e.target.value)}
+              />
+              <small>/{maxAng}</small>
+              <button>Go</button>
+            </form>
+          ) : (
+            <button
+              className="bar-title-button"
+              aria-label={`Ang ${ang} of ${maxAng}. Go to another Ang`}
+              onClick={() => setJumping(true)}
+            >
+              Ang {ang}
+              <Icon name="expand_more" />
+            </button>
+          )
+        }
+      >
+        <button
+          className="bar-icon"
+          aria-label="Previous Ang"
+          disabled={ang <= 1}
+          onClick={() => void loadAng(ang - 1)}
+        >
+          <Icon name="chevron_left" />
         </button>
-        <button disabled={ang >= maxAng} onClick={() => void loadAng(ang + 1)}>
-          Next →
+        <button
+          className="bar-icon"
+          aria-label="Next Ang"
+          disabled={ang >= maxAng}
+          onClick={() => void loadAng(ang + 1)}
+        >
+          <Icon name="chevron_right" />
         </button>
-      </div>
+      </TextControls>
       {lines.length ? (
-        <ReaderLines lines={lines} {...props} />
+        <>
+          <ReaderLines lines={lines} {...props} />
+          {pager}
+        </>
       ) : (
         <p className="empty">
           No selected reading is indexed on this Ang. Open Read for the
@@ -1496,12 +1436,20 @@ function SabadReader({
   };
   return (
     <section>
-      <PageHeading
-        eyebrow={`${sabad.contributorName} · ${sabad.raag}`}
-        title="Complete Shabad"
-      >
-        Ang {range(sabad.firstAng, sabad.lastAng)}
-      </PageHeading>
+      <TextControls
+        preferences={props.preferences}
+        setPreferences={props.setPreferences}
+        onBack={props.goBack}
+        title={
+          <span className="bar-title">
+            Shabad · Ang {range(sabad.firstAng, sabad.lastAng)}
+          </span>
+        }
+      />
+      <p className="reader-meta">
+        {[sabad.contributorName, sabad.raag].filter(Boolean).join(" · ")}
+      </p>
+      <ReaderLines lines={sabad.lines} {...props} />
       <div className="shabad-actions">
         <button
           className="secondary reference-button"
@@ -1513,14 +1461,6 @@ function SabadReader({
           Find this line on YouTube ↗
         </button>
       </div>
-      <CoachTip id="reader-controls" preferences={props.preferences} setPreferences={props.setPreferences} title="Read or open deeper study tools">
-        Read keeps actions out of the way. Choose Study, then tap a line to bookmark, reflect, collect or explore a word. Aa controls appearance; Layers controls translations and analysis.
-      </CoachTip>
-      <TextControls
-        preferences={props.preferences}
-        setPreferences={props.setPreferences}
-      />
-      <ReaderLines lines={sabad.lines} {...props} />
       {props.preferences.showProviderLayers && endLayers.length > 0 && (
         <div id={analysisId}>
           <ProviderLayers
@@ -1574,16 +1514,18 @@ function ReaderLines({
     );
   }, [matchedLineId, lines]);
   return (
-    <article className={`reader-flow ${study ? "study" : "reading"}`}>
-      {preferences.translationSource !== "off" && (
-        <div className="provider-legend" aria-label="Translation source key">
-          <span className="legend-sikhri">Solid rail · TGGSP</span>
-          <span className="legend-banidb">Dashed rail · BaniDB fallback</span>
-        </div>
-      )}
+    <article
+      className={`reader-flow ${study ? "study" : "reading"}`}
+      style={
+        {
+          "--gurmukhi-scale": preferences.textScale,
+          "--latin-scale": preferences.transliterationScale,
+        } as CSSProperties
+      }
+    >
       {lines.map((line, index) => {
         const transliteration =
-          preferences.transliterationSource === "tggsp" &&
+          preferences.transliterationStyle === "tggsp" &&
           line.tggspTransliteration
             ? line.tggspTransliteration
             : line.transliteration;
@@ -1611,7 +1553,6 @@ function ReaderLines({
               <p
                 className="gurmukhi"
                 style={{
-                  fontSize: `${preferences.textScale}em`,
                   fontWeight: preferences.gurmukhiWeight === "bold" ? 700 : 400,
                 }}
               >
@@ -1620,50 +1561,19 @@ function ReaderLines({
                   : line.gurmukhi}
               </p>
               {preferences.showTransliteration && transliteration && (
-                <p
-                  className="transliteration"
-                  style={{ fontSize: `${preferences.transliterationScale}em` }}
-                >
-                  {transliteration}
-                </p>
+                <p className="transliteration">{transliteration}</p>
               )}
               {useTggsp && showPassageTranslation && (
                 <div className="translation-block tggsp-translation">
-                  <span className="provider-label">{line.tggspLabel ?? "TGGSP"}</span>
-                  {line.tggspTranslationScope === "passage" && (
-                    <small>
-                      Translation of the preceding{" "}
-                      {line.tggspPassageMemberCount} Gurbani lines
-                    </small>
-                  )}
                   {preferences.tggspLanguage !== "panjabi" &&
                     line.tggspTranslation && (
-                      <p
-                        className="translation"
-                        style={{
-                          fontSize: `${preferences.transliterationScale}em`,
-                        }}
-                      >
+                      <p className="translation">
                         {line.tggspTranslation}
                       </p>
                     )}
                   {preferences.tggspLanguage !== "english" &&
-                    line.tggspTranslationPa &&
-                    line.tggspTranslationScope !== "passage" &&
-                    line.tggspTranslationPaScope === "passage" && (
-                      <small>
-                        Panjabi translation of the preceding{" "}
-                        {line.tggspPassageMemberCount} Gurbani lines
-                      </small>
-                    )}
-                  {preferences.tggspLanguage !== "english" &&
                     line.tggspTranslationPa && (
-                      <p
-                        className="translation panjabi"
-                        style={{
-                          fontSize: `${preferences.transliterationScale}em`,
-                        }}
-                      >
+                      <p className="translation panjabi">
                         {line.tggspTranslationPa}
                       </p>
                     )}
@@ -1671,17 +1581,7 @@ function ReaderLines({
               )}
               {showBaniDb && line.bdbTranslation && (
                 <div className="translation-block banidb-translation">
-                  <span className="provider-label">
-                    {preferences.translationSource === "tggsp"
-                      ? "BaniDB (no TGGSP English for this line)"
-                      : "BaniDB"}
-                  </span>
-                  <p
-                    className="translation"
-                    style={{
-                      fontSize: `${preferences.transliterationScale}em`,
-                    }}
-                  >
+                  <p className="translation">
                     {line.bdbTranslation}
                   </p>
                 </div>
@@ -1747,8 +1647,7 @@ function ReaderLines({
               {study && (
                 <div className="line-tools">
                   <small>
-                    {line.ang ? `Ang ${line.ang} · ` : ""}
-                    {line.contributorName}
+                    {[line.ang ? `Ang ${line.ang}` : "", line.contributorName].filter(Boolean).join(" · ")}
                   </small>
                   <button
                     onClick={() =>
@@ -1779,36 +1678,18 @@ function BaniReader({ bani, ...props }: { bani: BaniView } & CommonReader) {
   );
   return (
     <section>
-      <PageHeading
-        eyebrow={
-          bani.collectionType === "ceremonial"
-            ? "Ceremonial reading"
-            : bani.collectionType === "composition"
-              ? "TGGSP composition"
-              : "Named Bani"
-        }
-        title={<span className="gurmukhi">{bani.gurmukhi}</span>}
-      >
-        {bani.transliteration}
-      </PageHeading>
+      <TextControls
+        preferences={props.preferences}
+        setPreferences={props.setPreferences}
+        onBack={props.goBack}
+        title={<span className="bar-title gurmukhi">{bani.gurmukhi}</span>}
+      />
       {bani.introduction && (
         <details className="collection-introduction">
           <summary>Introduction</summary>
           <p>{bani.introduction}</p>
         </details>
       )}
-      <CoachTip
-        id="reader-controls"
-        preferences={props.preferences}
-        setPreferences={props.setPreferences}
-        title="Read or open deeper study tools"
-      >
-        Read keeps actions out of the way. Choose Study, then tap a line to bookmark, reflect, collect or explore a word. Aa controls appearance; Layers controls translations and analysis.
-      </CoachTip>
-      <TextControls
-        preferences={props.preferences}
-        setPreferences={props.setPreferences}
-      />
       <ReaderLines lines={bani.lines} sections={sections} {...props} />
     </section>
   );
@@ -1858,6 +1739,18 @@ function Browse(p: {
     "rehras",
     "kirtan-sohila",
   ];
+  // Default order (owner ruling, 6 December 2026): the Nitnem Banis in daily order from
+  // Japji Sahib, then the reader's saved Banis, then everything else A to Z.
+  const baniListRank = (row: BaniSummary) =>
+    dailyOrder.includes(row.token)
+      ? dailyOrder.indexOf(row.token)
+      : p.myBaniIds.includes(row.id)
+        ? 100
+        : 200;
+  const baniListGroup = (row: BaniSummary) =>
+    baniListRank(row) < 100 ? "Nitnem" : baniListRank(row) === 100 ? "Saved" : "All Banis";
+  const groupedList =
+    f.baniSort === "common" && !q && !f.baniCollections.length && !f.baniAvailability.length && !f.baniPersonal.length;
   const baniRows = p.banis
     .filter((x) => fold(baniSearchText(x)).includes(q))
     .filter(
@@ -1877,7 +1770,7 @@ function Browse(p: {
       }
       if (f.baniSort === "count") return b.verseCount - a.verseCount;
       if (f.baniSort === "common") {
-        const rank = commonlyReadOrder(a.token) - commonlyReadOrder(b.token);
+        const rank = baniListRank(a) - baniListRank(b);
         if (rank) return rank;
       }
       return baniDisplayName(a).localeCompare(baniDisplayName(b), "en", {
@@ -1931,10 +1824,7 @@ function Browse(p: {
     );
   return (
     <section>
-      <PageHeading eyebrow="Read" title="Choose what to read">
-        Open a Bani, go to an Ang, or explore the installed Gurbani by Raag,
-        contributor, or words and meanings.
-      </PageHeading>
+      <PageHeading eyebrow="" title="Read" />
       <div className="tabs browse-tabs">
         {(["banis", "raags", "contributors", "words"] as BrowseTab[]).map(
           (tab) => (
@@ -2012,17 +1902,6 @@ function Browse(p: {
           )}.
         </p>
       )}
-      {p.tab === "banis"
-        && !q
-        && !f.baniCollections.length
-        && !f.baniAvailability.length
-        && !f.baniPersonal.length
-        && f.baniSort === "common" && (
-          <p className="result-count">
-            Commonly read Banis appear first; the remaining readings follow A–Z.
-            Change or save a different order in Filters.
-          </p>
-        )}
       <div
         className={`browse-list ${p.tab === "words" ? "compact-words" : ""}`}
       >
@@ -2030,9 +1909,15 @@ function Browse(p: {
           baniRows.map((x, index) => {
             const phase = f.baniCollections.includes("nitnem")
               ? nitnemPhase(x.token)
-              : null;
+              : groupedList
+                ? baniListGroup(x)
+                : null;
             const previousPhase =
-              index > 0 ? nitnemPhase(baniRows[index - 1].token) : null;
+              index === 0
+                ? null
+                : f.baniCollections.includes("nitnem")
+                  ? nitnemPhase(baniRows[index - 1].token)
+                  : baniListGroup(baniRows[index - 1]);
             return (
               <Fragment key={x.id}>
                 {phase && phase !== previousPhase && (
@@ -2040,13 +1925,8 @@ function Browse(p: {
                 )}
                 <div className="bani-row">
                   <button onClick={() => void p.openBani(x)}>
-                    <span className="result-badges">
-                      <span className="gurmukhi">{x.gurmukhi}</span>
-                      {x.tggspAvailable && (
-                        <span className="tggsp-badge">TGGSP</span>
-                      )}
-                    </span>
-                    <strong>{baniDisplayName(x)}</strong>
+                    <span className="gurmukhi">{x.gurmukhi}</span>
+                    <small>{baniDisplayName(x)}</small>
                   </button>
                   <button
                     className={`bani-star ${p.myBaniIds.includes(x.id) ? "saved" : ""}`}
@@ -2453,6 +2333,8 @@ function RaagView({
 }
 
 type SearchViewProps = {
+  /** Non-zero when Search was opened from Home's Listen button. */
+  listenRequest: number;
   query: string;
   setQuery: (v: string) => void;
   mode: SearchMode;
@@ -2589,6 +2471,9 @@ function SearchView(p: SearchViewProps) {
   const [feedbackKind, setFeedbackKind] = useState<
     "search" | "theme" | null
   >(null);
+  // Each press of the Listen button (here or on Home) starts or stops listening.
+  const [listenPress, setListenPress] = useState(p.listenRequest);
+  const [listeningToAudio, setListeningToAudio] = useState(false);
   const q = fold(p.query);
   useEffect(() => {
     const term = p.query.trim();
@@ -2657,9 +2542,7 @@ function SearchView(p: SearchViewProps) {
   return (
     <section>
       <div className="search-heading">
-        <PageHeading eyebrow="Universal search" title="Search Gurbani">
-          Type, speak, or let the phone listen.
-        </PageHeading>
+        <PageHeading eyebrow="" title="Search" />
         <FilterButton
           count={searchFilterCount(p.filters)}
           onClick={() => setFilterOpen(true)}
@@ -2673,9 +2556,12 @@ function SearchView(p: SearchViewProps) {
         notify={p.notify}
         fail={p.fail}
         showVoiceLanguage
+        onListen={() => setListenPress((count) => count + 1)}
+        listeningToAudio={listeningToAudio}
       />
       <IdentifyKeertan
-        personal={p.personal}
+        request={listenPress}
+        onListening={setListeningToAudio}
         setPersonal={p.setPersonal}
         openSabad={p.openSabad}
         notify={p.notify}
@@ -2883,20 +2769,15 @@ function SearchResults({
             void openSabad(result.textUnitId, result.lineId)
           }
         >
-          <span className="result-badges">
-            <span className="tag">{result.matchKind.replace("-", " ")}</span>
-            {result.providerContentTypes?.length ? (
-              <span className="tggsp-badge">TGGSP</span>
-            ) : null}
-          </span>
-          <strong>{result.title}</strong>
-          <small>{result.subtitle}</small>
           <span className="gurmukhi">{result.gurmukhi}</span>
           {result.transliteration && (
             <span className="transliteration">{result.transliteration}</span>
           )}
           {result.english && <p>{result.english}</p>}
-          <b>{result.lineId ? "Open at matching line →" : "Open Shabad →"}</b>
+          <small>
+            {result.subtitle}
+            {result.matchKind !== "text" ? ` · ${result.matchKind.replace("-", " ")}` : ""}
+          </small>
         </button>
       ))}
       {response.query && !response.results.length && (
@@ -2910,12 +2791,15 @@ function SearchResults({
 }
 
 function IdentifyKeertan({
-  personal,
+  request,
+  onListening,
   setPersonal,
   openSabad,
   notify,
 }: {
-  personal: PersonalData;
+  /** Rises by one each time the Listen button is pressed. */
+  request: number;
+  onListening: (listening: boolean) => void;
   setPersonal: CommonReader["setPersonal"];
   openSabad: (id: string, lineId?: string | null) => Promise<void>;
   notify: (message: string) => void;
@@ -3008,16 +2892,24 @@ function IdentifyKeertan({
       setListening(false);
     }
   };
+  const identifyRef = useRef(identify);
+  identifyRef.current = identify;
+  useEffect(() => {
+    if (request > 0) void identifyRef.current();
+  }, [request]);
+  useEffect(() => onListening(listening), [listening, onListening]);
+  // Nothing is shown until Listen has been used: the button lives in the search row.
+  if (!listening && !heard.length && !results.length && !error) return null;
   return (
     <section className="panel listen-panel" aria-label="Listen to Gurbani or Keertan">
-      <button className="listen-button" onClick={() => void identify()}>
-        <Icon name={listening ? "stop_circle" : "hearing"} />{" "}
-        {listening ? "Stop listening" : "Listen to Gurbani or Keertan"}
-      </button>
       <p className="listen-note">
         {listening
           ? "Listening for about 12 seconds. Hold the phone towards the sound."
-          : "Finds the Shabad being recited or sung near you."}
+          : results.length
+            ? "Shabads that match what was heard:"
+            : error
+              ? ""
+              : "Nothing matched. Try again nearer the sound."}
       </p>
       <details className="listen-options">
         <summary>Where the audio goes, and options</summary>
@@ -3082,11 +2974,6 @@ function IdentifyKeertan({
           </button>
         </div>
       )}
-      <small>
-        {personal.keertanTests.length} local beta test{" "}
-        {personal.keertanTests.length === 1 ? "record" : "records"} will be
-        included in a backup.
-      </small>
       <FeedbackComposer
         open={feedbackOpen}
         context={{
@@ -3471,7 +3358,7 @@ function Saved({
     });
   return (
     <section>
-      <PageHeading eyebrow="Personal" title="Library">
+      <PageHeading eyebrow="" title="Library">
         Saved Banis, bookmarks, reflections, collections and history stay
         private on this device.
       </PageHeading>
@@ -3728,10 +3615,30 @@ function Settings({
   );
   return (
     <section>
-      <PageHeading eyebrow="App" title="Settings">
-        Appearance, help, experimental features and local backup.
-      </PageHeading>
+      <PageHeading eyebrow="" title="Settings" />
       <div className="settings-stack">
+        <section className="panel">
+          <h2>Help and sources</h2>
+          <p>
+            Learn the search controls, Study view, personal reflections, and
+            what BaniDB and TGGSP provide.
+          </p>
+          <button onClick={openHelp}>Open Help &amp; Guide</button>
+          <button
+            className="secondary"
+            onClick={() =>
+              setPreferences((current) => ({
+                ...current,
+                onboardingComplete: false,
+              }))
+            }
+          >
+            Replay welcome guide
+          </button>
+          <button className="secondary" onClick={openSources}>
+            Texts and translations
+          </button>
+        </section>
         <section className="panel">
           <h2>Beta feedback</h2>
           <p>
@@ -3822,28 +3729,6 @@ function Settings({
               <pre className="diagnostic-report">{voiceReport}</pre>
             </details>
           )}
-        </section>
-        <section className="panel">
-          <h2>Help and sources</h2>
-          <p>
-            Learn the search controls, Study view, personal reflections, and
-            what BaniDB and TGGSP provide.
-          </p>
-          <button onClick={openHelp}>Open Help &amp; Guide</button>
-          <button
-            className="secondary"
-            onClick={() =>
-              setPreferences((current) => ({
-                ...current,
-                onboardingComplete: false,
-              }))
-            }
-          >
-            Replay welcome guide
-          </button>
-          <button className="secondary" onClick={openSources}>
-            Texts and translations
-          </button>
         </section>
         <section className="panel">
           <h2>Saved terms</h2>
@@ -4223,7 +4108,7 @@ const helpTopics = [
     section: "Find Gurbani",
     title: "Listen to Gurbani or Keertan",
     icon: "graphic_eq",
-    body: "In Search, tap Listen to Gurbani or Keertan and hold the phone towards the sound for about 12 seconds. The app shows what it heard and the most likely Shabads, marked strong, likely or possible. The sound is sent to a speech service to be turned into text (Google on Android; Apple or the enhanced Punjabi service on iPhone); the matching happens on your phone. Singing with instruments is much harder to recognise than recitation.",
+    body: "On Home tap Listen, or in Search tap the ear button beside the microphone, and hold the phone towards the sound. Tap it again to stop. The app shows what it heard and the most likely Shabads, marked strong, likely or possible. The sound is sent to a speech service to be turned into text (Google on Android; Apple or the enhanced Punjabi service on iPhone); the matching happens on your phone. Singing with instruments is much harder to recognise than recitation.",
   },
   {
     section: "Read Gurbani",
@@ -4235,13 +4120,13 @@ const helpTopics = [
     section: "Understand Gurbani",
     title: "Use Read and Study views",
     icon: "school",
-    body: "Read view removes line actions for uninterrupted reading. Study view reveals line actions and layers. Aa changes the Gurmukhi and English sizes, weight and colours; Layers controls transliteration, translation, etymology and other available TGGSP material.",
+    body: "The bar at the top of a reading screen has Aa and Layers. Aa changes the Gurmukhi and English sizes, weight and colours. Layers switches between Read and Study and controls transliteration, translation, etymology and other TGGSP material. Read shows only the text; Study adds bookmark and other actions under each line. On an Ang, tap the Ang number to jump to another.",
   },
   {
     section: "Understand Gurbani",
     title: "Recognise BaniDB and TGGSP content",
     icon: "layers",
-    body: "Each translation names its source: TGGSP or BaniDB. TGGSP is used where it has text; where it has no English for a line, BaniDB's English is shown instead so nothing is left blank. Some TGGSP translations apply to a whole passage and are shown after its last line.",
+    body: "The coloured line beside a translation shows its source: solid for TGGSP, dashed for BaniDB. The key is at the bottom of Layers. TGGSP is used where it has text; where it has no English for a line, BaniDB's English is shown so nothing is left blank. Where one TGGSP sentence translates two or more lines of Gurbani, it is shown once, after the last of them.",
   },
   {
     section: "Save and reflect",
@@ -4283,9 +4168,7 @@ function HelpGuide({
   );
   return (
     <section>
-      <PageHeading eyebrow="Help" title="Help & Guide">
-        Find a task, learn the controls, or replay the short first-use guide.
-      </PageHeading>
+      <PageHeading eyebrow="" title="Help & Guide" />
       <label className="guide-search">
         <Icon name="search" />
         <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search the guide" />
@@ -4486,18 +4369,6 @@ function glossaryFields(row: GlossaryResult): { meaning: string } {
     return { meaning: plain(row.content) };
   }
 }
-function homeModuleLabel(item: HomeModule) {
-  return (
-    {
-      search: "Search",
-      banis: "Banis",
-      ang: "Go to Ang",
-      dictionary: "Dictionary",
-      recent: "Recent reading",
-      explore: "Explore",
-    } as Record<HomeModule, string>
-  )[item];
-}
 function resumeTitle(
   position: string | null,
   sabad: ShabadView | null,
@@ -4619,39 +4490,6 @@ function storedStringList(key: string): string[] {
   }
 }
 
-function CoachTip({
-  id,
-  title: tipTitle,
-  preferences,
-  setPreferences,
-  children,
-}: {
-  id: string;
-  title: string;
-  preferences: ReaderPreferences;
-  setPreferences: CommonReader["setPreferences"];
-  children: ReactNode;
-}) {
-  if (preferences.seenGuideTips?.includes(id)) return null;
-  return (
-    <aside className="coach-tip" role="note">
-      <Icon name="lightbulb" />
-      <div><strong>{tipTitle}</strong><p>{children}</p></div>
-      <button
-        className="icon-button"
-        aria-label="Dismiss tip"
-        onClick={() =>
-          setPreferences((current) => ({
-            ...current,
-            seenGuideTips: [...new Set([...(current.seenGuideTips ?? []), id])],
-          }))
-        }
-      >
-        <Icon name="close" />
-      </button>
-    </aside>
-  );
-}
 function contributorSource(id: string, current: string) {
   if (id === "contributor:combined:bhai-gurdas") return "source:B";
   if (id.startsWith("contributor:banidb:D:")) return "source:D";
@@ -4680,25 +4518,6 @@ function lifeEventContext(code: string) {
       } as Record<string, string>
     )[code] ?? "Ceremony"
   );
-}
-function commonlyReadOrder(token: string) {
-  const sequence = [
-    "asadivar",
-    "sukhmani",
-    "salokm9",
-    "anand-short",
-    "anand",
-    "japji",
-    "rehras",
-    "kirtan-sohila",
-    "ardas",
-    "baarehmaha",
-    "sidhgosht",
-    "salokkabir",
-    "salokfareed",
-  ];
-  const index = sequence.indexOf(token);
-  return index < 0 ? 10_000 : index;
 }
 function nitnemPhase(token: string) {
   if (["japji", "jaap", "tav-prasad-savaiye", "benti-chaupai", "anand"].includes(token))

@@ -1,6 +1,6 @@
 {
   "name": "shabad-sojhi-app",
-  "version": "0.16.0-rc.6",
+  "version": "0.16.0-rc.7",
   "private": true,
   "type": "module",
   "scripts": {
@@ -28,6 +28,8 @@
     "data:upgrade-v8": "node scripts/upgrade-mobile-db-v8.mjs",
     "data:upgrade-v9": "node scripts/upgrade-mobile-db-v9.mjs",
     "data:upgrade-v10": "node scripts/upgrade-mobile-db-v10.mjs",
+    "data:upgrade-v11": "node scripts/upgrade-mobile-db-v11.mjs",
+    "data:upgrade-v12": "node scripts/upgrade-mobile-db-v12.mjs",
     "corpus:restore": "node scripts/restore-corpus-pack.mjs",
     "corpus:install-release": "node scripts/fetch-release-db.mjs",
     "native:sync": "npm run build:native && cap sync",

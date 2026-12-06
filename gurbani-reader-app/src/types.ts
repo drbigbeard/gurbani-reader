@@ -72,6 +72,8 @@ export interface CanonicalLine {
   tggspTranslationPaScope?: "line" | "passage";
   /** True when the passage has Panjabi that is shown on its last line, not on this one. */
   tggspPassagePaElsewhere?: boolean;
+  /** This line shares one English sentence with the lines after it; the sentence is shown on that line. */
+  tggspCoveredByLineId?: string;
   /** Name shown beside the translation. Text from the owner layer carries its own label. */
   tggspLabel?: string;
   tggspTerms?: TggspLineTerm[];

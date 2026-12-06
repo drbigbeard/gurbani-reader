@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import type { ReaderPreferences } from "../lib/persistence";
 import { Icon } from "./Icon";
 
@@ -21,12 +22,22 @@ const themeBackground: Record<ReaderPreferences["theme"], string> = {
   black: "#000000",
 };
 
+/**
+ * The one slim bar at the top of every reading screen: back, what is being read, any
+ * paging buttons, then text size (Aa) and Layers. Read / Study lives inside Layers.
+ */
 export function TextControls({
   preferences,
   setPreferences,
+  onBack,
+  title,
+  children,
 }: {
   preferences: ReaderPreferences;
   setPreferences: SetPreferences;
+  onBack?: () => void;
+  title?: ReactNode;
+  children?: ReactNode;
 }) {
   const [panel, setPanel] = useState<Panel>(null);
   const adjust = (
@@ -52,43 +63,29 @@ export function TextControls({
   const toggle = (next: Exclude<Panel, null>) =>
     setPanel((current) => (current === next ? null : next));
   return (
-    <div className="reader-controls">
-      <div className="reader-mode-toggle" aria-label="Reading view">
-        <button
-          className={preferences.readerMode === "reading" ? "active" : ""}
-          onClick={() =>
-            setPreferences((current) => ({ ...current, readerMode: "reading" }))
-          }
-        >
-          <Icon name="menu_book" /> Read
+    <div className="reader-bar">
+      {onBack && (
+        <button className="bar-icon" aria-label="Back" onClick={onBack}>
+          <Icon name="arrow_back" />
         </button>
-        <button
-          className={preferences.readerMode === "study" ? "active" : ""}
-          onClick={() =>
-            setPreferences((current) => ({ ...current, readerMode: "study" }))
-          }
-        >
-          <Icon name="edit_note" /> Study
-        </button>
-      </div>
+      )}
+      <div className="reader-bar-title">{title}</div>
+      {children}
       <button
-        className={
-          panel === "appearance" ? "compact-control active" : "compact-control"
-        }
+        className={panel === "appearance" ? "bar-icon active" : "bar-icon"}
         aria-expanded={panel === "appearance"}
-        aria-label="Appearance"
+        aria-label="Text size and appearance"
         onClick={() => toggle("appearance")}
       >
         Aa
       </button>
       <button
-        className={
-          panel === "layers" ? "compact-control active" : "compact-control"
-        }
+        className={panel === "layers" ? "bar-icon active" : "bar-icon"}
         aria-expanded={panel === "layers"}
+        aria-label="Layers: transliteration, translation and study tools"
         onClick={() => toggle("layers")}
       >
-        Layers
+        <Icon name="layers" />
       </button>
       {panel && (
         <div className="control-backdrop" onClick={() => setPanel(null)}>
@@ -235,6 +232,24 @@ export function TextControls({
               </>
             ) : (
               <>
+                <div className="reader-mode-toggle" aria-label="Reading view">
+                  <button
+                    className={preferences.readerMode === "reading" ? "active" : ""}
+                    onClick={() =>
+                      setPreferences((current) => ({ ...current, readerMode: "reading" }))
+                    }
+                  >
+                    <Icon name="menu_book" /> Read
+                  </button>
+                  <button
+                    className={preferences.readerMode === "study" ? "active" : ""}
+                    onClick={() =>
+                      setPreferences((current) => ({ ...current, readerMode: "study" }))
+                    }
+                  >
+                    <Icon name="edit_note" /> Study
+                  </button>
+                </div>
                 <label>
                   <input
                     type="checkbox"
@@ -249,19 +264,19 @@ export function TextControls({
                   Transliteration
                 </label>
                 <label>
-                  Transliteration source
+                  Transliteration style
                   <select
-                    value={preferences.transliterationSource}
+                    value={preferences.transliterationStyle}
                     onChange={(event) =>
                       setPreferences((current) => ({
                         ...current,
-                        transliterationSource: event.target
-                          .value as ReaderPreferences["transliterationSource"],
+                        transliterationStyle: event.target
+                          .value as ReaderPreferences["transliterationStyle"],
                       }))
                     }
                   >
-                    <option value="tggsp">TGGSP where available</option>
                     <option value="banidb">BaniDB</option>
+                    <option value="tggsp">TGGSP (whole Shabads only)</option>
                   </select>
                 </label>
                 <label>
@@ -305,7 +320,7 @@ export function TextControls({
                       }))
                     }
                   />{" "}
-                  Commentary, transcreation & poetical dimension
+                  Commentary and transcreation
                 </label>
                 <label>
                   TGGSP language
@@ -324,6 +339,11 @@ export function TextControls({
                     <option value="both">Both</option>
                   </select>
                 </label>
+                <p className="rail-key">
+                  <span className="rail-sample tggsp" /> TGGSP
+                  <span className="rail-sample banidb" /> BaniDB
+                  <small>The coloured line beside a translation shows where it comes from.</small>
+                </p>
               </>
             )}
           </section>

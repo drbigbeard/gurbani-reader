@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const root = new URL('../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
 const db = new DatabaseSync(
-  new URL('public/assets/databases/gurbani_reader_v11SQLite.db', root).pathname,
+  new URL('public/assets/databases/gurbani_reader_v12SQLite.db', root).pathname,
   { readOnly: true },
 );
 const assert = (condition, message) => {
@@ -15,7 +15,7 @@ const assert = (condition, message) => {
 const scalar = sql => db.prepare(sql).get()?.count ?? 0;
 
 assert(
-  db.prepare("SELECT value FROM metadata WHERE key='schema_release'").get()?.value === 'v11',
+  db.prepare("SELECT value FROM metadata WHERE key='schema_release'").get()?.value === 'v12',
   'RC5 v10 reading database is installed',
 );
 assert(
@@ -61,7 +61,7 @@ assert(voice.includes('isOnDeviceRecognitionAvailable'), 'Apple modern locale av
 assert(voice.includes('VITE_ENHANCED_SPEECH_URL'), 'cross-platform enhanced Punjabi fallback is configurable');
 assert(voice.includes('enhanced-punjabi-speech-consent'), 'cloud Punjabi fallback requires one-time user consent');
 assert(searchBar.includes('Stop voice search'), 'ordinary voice search exposes an explicit Stop action');
-assert(app.includes('Stop listening'), 'Identify Keertan exposes an explicit Stop action');
+assert(searchBar.includes('Stop listening'), 'Identify Keertan exposes an explicit Stop action');
 assert(proxy.includes("languageCodes: ['pa-Guru-IN']"), 'secure proxy requests Punjabi Gurmukhi recognition');
 assert(proxy.includes("model: 'chirp_2'"), 'secure proxy uses the selected multilingual recognition model');
 assert(proxy.includes("request.headers['x-shabad-beta-key']"), 'beta proxy rejects unauthorised clients');

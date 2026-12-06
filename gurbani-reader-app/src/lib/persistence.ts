@@ -14,7 +14,9 @@ import {
 
 export interface ReaderPreferences {
   showTransliteration: boolean;
-  transliterationSource: "banidb" | "tggsp";
+  /** Replaced by transliterationStyle in RC7; kept so an old backup still loads. */
+  transliterationSource?: "banidb" | "tggsp";
+  transliterationStyle: "banidb" | "tggsp";
   translationSource: "off" | "banidb" | "tggsp";
   showProviderLayers: boolean;
   showWordAnalysis: boolean;
@@ -140,7 +142,7 @@ export interface FeedbackRecord {
 
 export const defaultPreferences: ReaderPreferences = {
   showTransliteration: true,
-  transliterationSource: "tggsp",
+  transliterationStyle: "banidb",
   translationSource: "tggsp",
   showProviderLayers: true,
   showWordAnalysis: false,

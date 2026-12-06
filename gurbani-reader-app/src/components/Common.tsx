@@ -7,7 +7,7 @@ export function DataFooter({ info }: { info: CorpusInfo | null }) {
 }
 
 export function PageHeading({ eyebrow, title, children }: { eyebrow: string; title: ReactNode; children?: ReactNode }) {
-  return <header className="page-heading"><span className="eyebrow">{eyebrow}</span><h1>{title}</h1>{children && <p>{children}</p>}</header>;
+  return <header className="page-heading">{eyebrow && <span className="eyebrow">{eyebrow}</span>}<h1>{title}</h1>{children && <p>{children}</p>}</header>;
 }
 
 export function EmptyMetric({ label, value }: { label: string; value: number | string | null }) {

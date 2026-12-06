@@ -6,4 +6,4 @@ for (const script of ['scripts/audit-v015.mjs','scripts/audit-contrast-v016.mjs'
   process.stdout.write(result.stdout);process.stderr.write(result.stderr);
   if(result.status!==0)throw new Error(`${script} failed`);
 }
-console.log('\nv0.16 RC5 release audit passed.');
+console.log('\nv0.16 RC7 release audit passed.');

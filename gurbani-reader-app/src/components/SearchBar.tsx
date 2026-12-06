@@ -16,6 +16,8 @@ export function SearchBar({
   notify,
   fail,
   showVoiceLanguage = false,
+  onListen,
+  listeningToAudio = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -24,6 +26,9 @@ export function SearchBar({
   notify: (message: string) => void;
   fail: (message: string) => void;
   showVoiceLanguage?: boolean;
+  /** Starts or stops listening to Gurbani or Keertan playing nearby. */
+  onListen?: () => void;
+  listeningToAudio?: boolean;
 }) {
   const [keyboard, setKeyboard] = useState(false);
   const [language, setLanguage] = useState<"pa-IN" | "en-GB">("pa-IN");
@@ -107,11 +112,22 @@ export function SearchBar({
         >
           <Icon name={listening ? "stop_circle" : "mic"} />
         </button>
+        {onListen && (
+          <button
+            type="button"
+            className={`listen-icon-button ${listeningToAudio ? "active" : ""}`}
+            aria-label={listeningToAudio ? "Stop listening" : "Listen to Gurbani or Keertan"}
+            title="Listen to Gurbani or Keertan"
+            onClick={onListen}
+          >
+            <Icon name={listeningToAudio ? "stop_circle" : "hearing"} />
+          </button>
+        )}
         <button aria-label="Run search">
           <Icon name="search" />
         </button>
       </form>
-      {showVoiceLanguage && (
+      {showVoiceLanguage && (listening || language !== "pa-IN" || alternatives.length > 0) && (
         <div className="voice-options">
           <span>Voice:</span>
           <button

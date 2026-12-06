@@ -4,7 +4,9 @@
 //  1. BaniDB chosen: BaniDB only.
 //  2. TGGSP chosen: TGGSP where it has text in the reader's chosen language(s).
 //  3. A TGGSP passage translation is shown once, on the passage's last line.
-//  4. Never leave a gap: if English is wanted and TGGSP has none for this line, or the
+//  4. One English sentence can cover two or more Gurbani lines: it is shown once, on the last
+//     of them, and the lines above it show nothing of their own.
+//  5. Never leave a gap: if English is wanted and TGGSP has none for this line, or the
 //     passage translation sits on a line that is not on screen, BaniDB English is shown.
 
 export interface PlanLine {
@@ -14,6 +16,7 @@ export interface PlanLine {
   tggspTranslationScope?: "line" | "passage" | "none";
   tggspPassageAnchorId?: string;
   tggspPassagePaElsewhere?: boolean;
+  tggspCoveredByLineId?: string;
   bdbTranslation?: string;
 }
 
@@ -53,6 +56,12 @@ export function translationPlan(
   const coveredElsewhere =
     (passageMember && !isAnchor && hasWanted && anchorOnScreen) ||
     (Boolean(line.tggspPassagePaElsewhere) && wantsPanjabi && anchorOnScreen);
+  // Its English is the sentence shown on a later line that the reader can see.
+  const sharesSentenceBelow = Boolean(
+    line.tggspCoveredByLineId && line.tggspCoveredByLineId !== line.id && visibleLineIds.has(line.tggspCoveredByLineId),
+  );
+  if (sharesSentenceBelow && wantsEnglish)
+    return { tggspChosen: true, tggspHere: wantsPanjabi && panjabi && isAnchor, baniDb: false };
   const englishGap = wantsEnglish && !english;
   const nothingShown = !tggspHere && !coveredElsewhere;
   return {

@@ -72,6 +72,8 @@ const COMBINED_BHAI_GURDAS_ID = "contributor:combined:bhai-gurdas";
 /** Fewer lines than this means the reading database did not install; Guru Granth Sahib alone has over 60,000. */
 const MINIMUM_CORPUS_LINES = 50_000;
 
+type OwnerLine = { english: string; label: string; coveredBy?: string };
+
 export class MobileCorpusGateway {
   private readonly sqlite = new SQLiteConnection(CapacitorSQLite);
   private connection: Promise<SQLiteDBConnection> | null = null;
@@ -1176,7 +1178,7 @@ export class MobileCorpusGateway {
     };
   }
 
-  private ownerLayerPresent: Promise<boolean> | null = null;
+  private ownerLayerPresent: Promise<string> | null = null;
 
   /**
    * The owner's own text for these lines (line-by-line division of TGGSP passages and
@@ -1184,29 +1186,91 @@ export class MobileCorpusGateway {
    */
   private async ownerLineText(
     canonicalIds: string[],
-  ): Promise<Map<string, { english: string; transliteration: string; label: string }>> {
-    const found = new Map<string, { english: string; transliteration: string; label: string }>();
+  ): Promise<Map<string, OwnerLine>> {
+    const found = new Map<string, OwnerLine>();
     const db = await this.db();
     this.ownerLayerPresent ??= db
-      .query("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='owner_line_text'")
-      .then((result) => Boolean(result.values?.length))
-      .catch(() => false);
-    if (!(await this.ownerLayerPresent)) return found;
+      .query("SELECT name FROM pragma_table_info('owner_line_text')")
+      .then((result) => {
+        const names = new Set((result.values ?? []).map((row) => String(row.name)));
+        return names.has("english") ? (names.has("group_anchor_id") ? "grouped" : "plain") : "";
+      })
+      .catch(() => "");
+    const layer = await this.ownerLayerPresent;
+    if (!layer) return found;
+    const groupColumns = layer === "grouped" ? ",origin,group_anchor_id AS groupAnchorId" : "";
     for (let start = 0; start < canonicalIds.length; start += 400) {
       const batch = canonicalIds.slice(start, start + 400);
       const result = await db.query(
-        `SELECT canonical_line_id AS lineId,english,transliteration,label FROM owner_line_text
+        `SELECT canonical_line_id AS lineId,english,label${groupColumns} FROM owner_line_text
          WHERE canonical_line_id IN (${batch.map(() => "?").join(",")})`,
         batch,
       );
       for (const row of result.values ?? [])
         found.set(String(row.lineId), {
           english: String(row.english),
-          transliteration: String(row.transliteration ?? ""),
           label: String(row.label || "TGGSP"),
+          // One English sentence can cover several Gurbani lines; it is shown on the last of them.
+          coveredBy:
+            String(row.origin ?? "") === "covered" && row.groupAnchorId
+              ? String(row.groupAnchorId)
+              : undefined,
         });
     }
     return found;
+  }
+
+  /**
+   * TGGSP's own transliteration style, offered only where a whole Shabad has it, so one
+   * Shabad never mixes two styles.
+   */
+  private async tggspStyle(canonicalIds: string[]): Promise<Map<string, string>> {
+    const found = new Map<string, string>();
+    const db = await this.db();
+    for (let start = 0; start < canonicalIds.length; start += 400) {
+      const batch = canonicalIds.slice(start, start + 400);
+      const result = await db
+        .query(
+          `SELECT canonical_line_id AS lineId,tggsp FROM line_transliteration_style
+           WHERE shabad_complete=1 AND canonical_line_id IN (${batch.map(() => "?").join(",")})`,
+          batch,
+        )
+        .catch(() => ({ values: [] as DatabaseRow[] }));
+      for (const row of result.values ?? []) found.set(String(row.lineId), String(row.tggsp));
+    }
+    return found;
+  }
+
+  /**
+   * A few lines of a named Bani (its opening invocation, a "Salok" heading) are not tied to
+   * a line of the main text, so they arrive with no translation. The same words elsewhere in
+   * Guru Granth Sahib do have one: use the owner's heading English, else BaniDB's.
+   */
+  private async translateUnmappedBaniLines(lines: CanonicalLine[]): Promise<CanonicalLine[]> {
+    const missing = lines.filter((line) => line.id.startsWith("bani-line:") && !line.bdbTranslation && line.gurmukhi);
+    if (!missing.length) return lines;
+    const db = await this.db();
+    const found = new Map<string, { english: string; owner: boolean }>();
+    for (const gurmukhi of new Set(missing.map((line) => line.gurmukhi))) {
+      const result = await db
+        .query(
+          `SELECT COALESCE((SELECT o.english FROM owner_line_text o WHERE o.canonical_line_id=l.id AND o.english<>''),'') AS owner,
+             COALESCE((SELECT t.content FROM line_translation t WHERE t.canonical_line_id=l.id AND t.provider='banidb' AND t.language='en'),'') AS banidb
+           FROM canonical_line l WHERE l.gurmukhi=? ORDER BY owner='' LIMIT 1`,
+          [gurmukhi],
+        )
+        .catch(() => ({ values: [] as DatabaseRow[] }));
+      const row = first(result.values);
+      if (row?.owner) found.set(gurmukhi, { english: String(row.owner), owner: true });
+      else if (row?.banidb) found.set(gurmukhi, { english: String(row.banidb), owner: false });
+    }
+    return lines.map((line) => {
+      const match = line.id.startsWith("bani-line:") && !line.bdbTranslation ? found.get(line.gurmukhi) : undefined;
+      if (!match) return line;
+      return match.owner
+        ? { ...line, tggspTranslation: match.english, tggspTranslationScope: "line" as const }
+        : { ...line, bdbTranslation: match.english };
+    });
   }
 
   private async enrichTggsp(
@@ -1220,6 +1284,7 @@ export class MobileCorpusGateway {
           .filter((id) => id && !id.startsWith("bani-line:")),
       ),
     ];
+    lines = await this.translateUnmappedBaniLines(lines);
     if (!canonicalIds.length) return lines;
     const db = await this.db();
     const translationRows: DatabaseRow[] = [];
@@ -1324,7 +1389,10 @@ export class MobileCorpusGateway {
       bdbRows.map((row) => [String(row.lineId), String(row.content)]),
     );
     const ownerText = await this.ownerLineText(canonicalIds);
+    const style = await this.tggspStyle(canonicalIds);
     return lines.map((line) => {
+      // Not tied to a line of the main text: keep what translateUnmappedBaniLines found.
+      if (line.id.startsWith("bani-line:")) return line;
       const translation = translations.get(line.id);
       const owner = ownerText.get(line.id);
       if (owner) {
@@ -1337,9 +1405,8 @@ export class MobileCorpusGateway {
           ...line,
           bdbTranslation: line.bdbTranslation || bdbTranslations.get(line.id),
           tggspTranslation: owner.english,
-          tggspTransliteration:
-            owner.transliteration ||
-            (translation ? String(translation.tggspTransliteration) : undefined),
+          tggspTransliteration: style.get(line.id),
+          tggspCoveredByLineId: owner.coveredBy,
           tggspTranslationPa: fromPassage && !isAnchor ? "" : passagePa,
           tggspTranslationScope: "line" as const,
           tggspTranslationPaScope: fromPassage ? ("passage" as const) : ("line" as const),
@@ -1358,9 +1425,7 @@ export class MobileCorpusGateway {
         tggspTranslation: translation
           ? String(translation.translation)
           : undefined,
-        tggspTransliteration: translation
-          ? String(translation.tggspTransliteration)
-          : undefined,
+        tggspTransliteration: style.get(line.id),
         tggspTranslationPa: translation
           ? String(translation.translationPa)
           : undefined,
