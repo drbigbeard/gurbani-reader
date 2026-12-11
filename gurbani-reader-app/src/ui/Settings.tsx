@@ -206,7 +206,7 @@ export function Help() {
     ['Search', 'Press the search line on Home and type what you remember, in English letters or Gurmukhi, in any spelling. The first letter of each word also works.'],
     ['Read', 'Under Read are the Banis, Guru Granth Sahib by Ang, the Raags and the contributors. While reading, “Aa” changes the size, the layers shown, and Paper or Night.'],
     ['A word’s meaning', 'Tap any word while reading to see its meaning and how many times it occurs, in that Bani, in that Granth, or in everything.'],
-    ['Keep', 'Tap a line while reading to bookmark it or write a note. What you hear and read is kept by itself under Yours.'],
+    ['Keep', 'Tap a line while reading to bookmark it or write a note. What you hear and read is kept by itself under Saved.'],
     ['Auto-scroll', 'In a long Bani, the round button at the foot starts the page moving slowly. Touch the page to hold it; set the speed under “Aa”.'],
   ];
   return (

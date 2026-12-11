@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { composeBaniLines, type BaniMember } from '../src/lib/bani-english.ts';
+import { composeBaniLines, sameComposition, type BaniMember } from '../src/lib/bani-english.ts';
 import { translationPlan } from '../src/lib/translation-plan.ts';
 // @ts-expect-error plain JavaScript build script
 import { placeBaniLines } from '../scripts/place-bani-lines.mjs';
@@ -178,4 +178,13 @@ test('a repeated line that neither neighbour places is left open, never guessed'
   const report = placeBaniLines(db);
   assert.deepEqual(report.open.map((row: { bani: string; line: number }) => [row.bani, row.line]), [['lone', 0]]);
   assert.equal(auditBaniCoverage(db).status, 'fail');
+});
+
+test('a Bani takes a composition\'s introduction only when they are the same text', () => {
+  assert.equal(sameComposition(210, 210, 210), true); // the same lines
+  assert.equal(sameComposition(631, 734, 631), true); // the Bani adds lines to the whole composition
+  assert.equal(sameComposition(23, 23, 45), true); // the Bani is one half of the composition
+  assert.equal(sameComposition(15, 15, 458), false); // a few lines of a large composition
+  assert.equal(sameComposition(30, 309, 30), false); // a Bani made of many compositions
+  assert.equal(sameComposition(0, 55, 0), false);
 });

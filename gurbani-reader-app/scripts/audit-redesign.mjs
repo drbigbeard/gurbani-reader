@@ -15,7 +15,7 @@ const assert = (condition, message) => {
 
 // ---- shell ----
 const app = read('src/App.tsx');
-assert(app.includes("[['home', 'Home'], ['read', 'Read'], ['yours', 'Yours']]"), 'three places only: Home, Read, Yours');
+assert(app.includes("[['home', 'Home'], ['read', 'Read'], ['yours', 'Saved']]"), 'three places only: Home, Read, Saved');
 assert(!has('src/components') && !has('src/styles.css') && !has('src/lib/navigation.ts'), 'the old four-tab shell, launcher grid and old screens are removed');
 const uiFiles = readdirSync(new URL('src/ui/', root)).filter(name => /\.(tsx?|css)$/.test(name));
 const ui = uiFiles.map(name => read(`src/ui/${name}`)).join('\n');

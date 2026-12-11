@@ -2,7 +2,7 @@ import { Capacitor } from "@capacitor/core";
 import { relatedHeadwords } from "./word-forms";
 import { wordScopeSql } from "./word-scope";
 export { wordScopeSql };
-import { composeBaniLines, type BaniMember } from "./bani-english";
+import { composeBaniLines, sameComposition, type BaniMember } from "./bani-english";
 import {
   CapacitorSQLite,
   SQLiteConnection,
@@ -1010,7 +1010,9 @@ export class MobileCorpusGateway {
       new Map(memberLines.map((line) => [line.id, line])),
     );
     const translated = lines.filter((line) => line.tggspTranslation).length;
+    const introduction = shortAnand ? "" : await this.baniIntroduction(sourceBaniId).catch(() => "");
     return {
+      introduction,
       id: shortAnand ? baniId : String(row.id),
       token: shortAnand ? "anand-short" : String(row.token),
       sourceWorkId: String(row.sourceWorkId),
@@ -1037,6 +1039,42 @@ export class MobileCorpusGateway {
             : numberValue((linesResult.values ?? [])[index]?.paragraphNumber),
       })),
     };
+  }
+
+  /**
+   * The Guru Granth Sahib Project's introduction for a Bani opened from the Banis list. It is
+   * shown only when the Bani and one of the Project's compositions are the same text: the Bani
+   * holds (nearly) the whole composition, or lies (nearly) wholly inside it. A Bani made of many
+   * compositions (Rehras, for one) gets none, because no single introduction is about it.
+   */
+  private async baniIntroduction(baniId: string): Promise<string> {
+    const db = await this.db();
+    const shared = first(
+      (
+        await db.query(
+          `SELECT a.collection_code AS code, COUNT(DISTINCT x.canonical_line_id) AS shared,
+           (SELECT COUNT(DISTINCT canonical_line_id) FROM bani_line_crosswalk WHERE bani_id=? AND canonical_line_id IS NOT NULL) AS baniLines
+           FROM bani_line_crosswalk x JOIN tggsp_line_member m ON m.canonical_line_id=x.canonical_line_id
+           JOIN tggsp_line_alignment a ON a.id=m.alignment_id
+           WHERE x.bani_id=? GROUP BY a.collection_code ORDER BY shared DESC LIMIT 1`,
+          [baniId, baniId],
+        )
+      ).values,
+    );
+    if (!shared.code) return "";
+    const collection = first(
+      (
+        await db.query(
+          `SELECT c.introduction_en AS introduction,
+           (SELECT COUNT(DISTINCT m.canonical_line_id) FROM tggsp_line_member m JOIN tggsp_line_alignment a ON a.id=m.alignment_id WHERE a.collection_code=c.code) AS collectionLines
+           FROM tggsp_collection c WHERE c.code=?`,
+          [String(shared.code)],
+        )
+      ).values,
+    );
+    return sameComposition(numberValue(shared.shared), numberValue(shared.baniLines), numberValue(collection.collectionLines))
+      ? String(collection.introduction ?? "").trim()
+      : "";
   }
 
   async tggspCollections(): Promise<TggspCollectionSummary[]> {

@@ -113,12 +113,12 @@ export function WordSheet({ tapped, close, baniId, baniLabel, inShabad }: { tapp
       {noting && (
         <>
           <textarea value={note} onChange={event => setNoteText(event.target.value)} placeholder="Your note on this line" aria-label="Your note on this line" />
-          <button className="pbtn main" onClick={() => { setNote(line.id, note); setNoting(false); say(note.trim() ? 'Note kept under Yours.' : 'Note removed.'); }}>Keep note</button>
+          <button className="pbtn main" onClick={() => { setNote(line.id, note); setNoting(false); say(note.trim() ? 'Note kept under Saved.' : 'Note removed.'); }}>Keep note</button>
         </>
       )}
       <div className="rowbtns">
         {word && <button className="pbtn" onClick={() => { close(); router.push({ name: 'word', word, scope: scope.scope, scopeLabel: scope.label }); }}>Every line with it</button>}
-        <button className="pbtn" aria-pressed={marked} onClick={() => { toggleBookmark(line.id); say(marked ? 'Bookmark removed.' : 'Bookmarked under Yours.'); }}>{marked ? 'Remove bookmark' : 'Bookmark line'}</button>
+        <button className="pbtn" aria-pressed={marked} onClick={() => { toggleBookmark(line.id); say(marked ? 'Bookmark removed.' : 'Bookmarked under Saved.'); }}>{marked ? 'Remove bookmark' : 'Bookmark line'}</button>
         {!noting && <button className="pbtn" onClick={() => setNoting(true)}>{personal.notes[line.id] ? 'Edit note' : 'Add note'}</button>}
         <button className="pbtn" onClick={() => void copyText(reference).then(done => say(done ? 'Line copied.' : 'Copying is not allowed here.'))}>Copy line</button>
         {!inShabad && line.textUnitId && <button className="pbtn" onClick={() => { close(); router.push({ name: 'reader', kind: 'shabad', id: line.textUnitId, lineId: line.id }); }}>Open the Shabad</button>}

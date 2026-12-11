@@ -68,6 +68,8 @@ test('Gurus are in order of Guruship; every other group has the largest contribu
     person('contributor:banidb:30', 'Bhatt Nal', 'Bhatt', 62),
     person('contributor:banidb:31', 'Bhatt Kal', 'Bhatt', 166),
     person('contributor:banidb:40', 'Bhai Mardana', 'Gursikh', 18),
+    person('contributor:banidb:131', 'Bhatt Sathaa & Balvand', 'bhatt', 8),
+    person('contributor:banidb:132', 'Bhatt (Baba) Sundar', 'bhatt', 6),
     person('contributor:combined:bhai-gurdas', 'Bhai Gurdas Ji', 'Gursikh', 7735),
   ]);
   assert.deepEqual(grouped.guru.map(row => row.name), [
@@ -75,7 +77,7 @@ test('Gurus are in order of Guruship; every other group has the largest contribu
   ]);
   assert.deepEqual(grouped.bhagat.map(row => row.name), ['Bhagat Kabeer Ji', 'Bhagat Naam Dev Ji']);
   assert.deepEqual(grouped.bhatt.map(row => row.name), ['Bhatt Kal', 'Bhatt Nal']);
-  assert.deepEqual(grouped.gursikh.map(row => row.name), ['Bhai Gurdas Ji', 'Bhai Mardana']);
+  assert.deepEqual(grouped.gursikh.map(row => row.name), ['Bhai Gurdas Ji', 'Bhai Mardana', 'Bhatt Sathaa & Balvand', 'Bhatt (Baba) Sundar']);
   assert.equal(contributorSource('contributor:combined:bhai-gurdas'), 'source:B');
   assert.equal(contributorSource('contributor:banidb:D:47'), 'source:D');
   assert.equal(contributorSource('contributor:banidb:1'), 'source:G');

@@ -99,3 +99,17 @@ export function composeBaniLines<T extends BaniEnglishLine>(
     };
   });
 }
+
+/**
+ * Whether a Bani from the Banis list and one of The Guru Granth Sahib Project's compositions are
+ * the same text, so that the Project's introduction to the composition belongs on the Bani.
+ * `shared` is the number of lines they have in common. True when the Bani holds nearly all of the
+ * composition (Asa Di Var, which adds the Chhants), or lies nearly wholly inside it (one of two
+ * Karhale). False for a Bani that only borrows a few lines of a large composition.
+ */
+export function sameComposition(shared: number, baniLines: number, collectionLines: number): boolean {
+  if (shared <= 0 || baniLines <= 0 || collectionLines <= 0) return false;
+  const ofBani = shared / baniLines;
+  const ofCollection = shared / collectionLines;
+  return (ofCollection >= 0.9 && ofBani >= 0.5) || (ofBani >= 0.9 && ofCollection >= 0.4);
+}

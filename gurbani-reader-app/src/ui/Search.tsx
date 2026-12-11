@@ -8,6 +8,7 @@ import type { CorpusSearchResult, LineSummary, SearchCandidate } from '../types'
 import { tidyGurmukhi, whereLine } from './common';
 import { baniEntries, fold, type BaniEntry } from './data';
 import { markEnglish, markMatch } from './highlight';
+import { GurmukhiKeyboard } from './GurmukhiKeyboard';
 import { Icon } from './icons';
 import { useStore } from './store';
 
@@ -31,6 +32,7 @@ export function Search({ q, active }: { q?: string; active: boolean }) {
   const [text, setText] = useState(q ?? '');
   const [found, setFound] = useState<Found | null>(null);
   const [busy, setBusy] = useState(false);
+  const [keys, setKeys] = useState(false);
   const [banis, setBanis] = useState<BaniEntry[]>([]);
   const input = useRef<HTMLInputElement>(null);
   const run = useRef(0);
@@ -90,16 +92,18 @@ export function Search({ q, active }: { q?: string; active: boolean }) {
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
+          inputMode={keys ? 'none' : undefined}
           onKeyDown={event => { if (event.key === 'Enter') input.current?.blur(); }}
         />
-        {text && <button className="iconbtn" aria-label="Clear" onClick={() => { setText(''); input.current?.focus(); }}><Icon name="close" /></button>}
+        {text && <button className="iconbtn" aria-label="Clear" onClick={() => { setText(''); if (!keys) input.current?.focus(); }}><Icon name="close" /></button>}
+        <button className={keys ? 'chipbtn on' : 'chipbtn'} lang="pa-Guru" aria-label="Gurmukhi keyboard" aria-pressed={keys} onClick={() => { input.current?.blur(); setKeys(!keys); }}>ੳ ਅ</button>
       </div>
       <div className="scroll">
         <div className="page" style={{ gap: 0, paddingTop: 6 }}>
           {!query && (
             <>
               <p className="muted small" style={{ padding: '12px 0', textAlign: 'center' }}>
-                Type a line as you remember it, in English letters or ਗੁਰਮੁਖੀ. The first letter of each word also works: <i>hjkh</i> or ਹਜਕਹ.
+                Type a line as you remember it, in English letters or ਗੁਰਮੁਖੀ (tap ੳ ਅ for a Gurmukhi keyboard). The first letter of each word also works: <i>hjkh</i> or ਹਜਕਹ.
               </p>
               {recent.length > 0 && <p className="grouphead">Recent</p>}
               {recent.map(row => (
@@ -163,6 +167,7 @@ export function Search({ q, active }: { q?: string; active: boolean }) {
           )}
         </div>
       </div>
+      {keys && <GurmukhiKeyboard value={text} onChange={setText} close={() => setKeys(false)} />}
     </>
   );
 }

@@ -73,7 +73,7 @@ export function Heard({ unitId, lineId, active }: { unitId: string; lineId: stri
             const isCurrent = line.id === current;
             const meaning = isCurrent ? meaningOf(line, unit.lines) : '';
             return (
-              <button key={line.id} data-line={line.id} className={isCurrent ? 'dline cur' : 'dline'} onClick={() => setCurrent(line.id)} aria-current={isCurrent ? 'true' : undefined}>
+              <button key={line.id} data-line={line.id} className={isCurrent ? 'dline cur' : 'dline'} onClick={() => (isCurrent ? router.push({ name: 'reader', kind: 'shabad', id: unitId, lineId: line.id }) : setCurrent(line.id))} aria-current={isCurrent ? 'true' : undefined}>
                 {(prefs.showGurmukhi || !isCurrent) && <span className="g" lang="pa-Guru">{tidyGurmukhi(line.gurmukhi)}</span>}
                 {isCurrent && prefs.showTransliteration && <span className="tr" lang="pa-Latn">{tidyRoman(line.transliteration)}</span>}
                 {isCurrent && prefs.showMeaning && meaning && <span className="en">{meaning}</span>}

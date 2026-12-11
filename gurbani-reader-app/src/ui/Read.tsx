@@ -26,9 +26,9 @@ export function Read() {
   return (
     <div className="scroll">
       <div className="page" style={{ gap: 6 }}>
-        <h1 className="h1">Read</h1>
+        <h1 className="h1 ruled">Read</h1>
         <div className="list">
-          {row('Banis', 'Nitnem, Vaaran, Bhagat Bani, Dasam Banis and the rest', () => router.push({ name: 'banis' }))}
+          {row('Banis', 'Nitnem, Vars of Guru Granth Sahib, Bhagat Bani, Dasam Banis and the rest', () => router.push({ name: 'banis' }))}
           <NumberRow title="Guru Granth Sahib by Ang" range="Ang 1 to 1,430" label="Ang" max={1430} start={personal.lastAngBySource?.['source:G'] ?? 1} go={value => router.push({ name: 'reader', kind: 'ang', id: String(value) })} />
           {row('Raags', 'Guru Granth Sahib by Raag, in its own order', () => router.push({ name: 'raags' }))}
           {row('Contributors', 'Gurus, Bhagats, Bhatts and Gursikhs', () => router.push({ name: 'contributors' }))}

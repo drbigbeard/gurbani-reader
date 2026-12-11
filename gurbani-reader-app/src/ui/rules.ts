@@ -42,7 +42,7 @@ const MAHALA9 = /^Bani Mahala 9 - /u;
 
 export type BaniGroup = 'nitnem' | 'vaaran' | 'bhagat' | 'dasam' | 'other';
 export const BANI_GROUPS: Array<[BaniGroup, string]> = [
-  ['nitnem', 'Nitnem'], ['vaaran', 'Vaaran'], ['bhagat', 'Bhagat Bani'], ['dasam', 'Dasam Banis'],
+  ['nitnem', 'Nitnem'], ['vaaran', 'Vars of Guru Granth Sahib'], ['bhagat', 'Bhagat Bani'], ['dasam', 'Dasam Banis'],
 ];
 
 export interface BaniEntry {
@@ -129,6 +129,9 @@ export const CONTRIBUTOR_GROUPS: Array<[ContributorGroup, string]> = [
 const GURUSHIP = ['banidb:1', 'banidb:2', 'banidb:3', 'banidb:4', 'banidb:5', 'banidb:6', 'banidb:D:47'];
 
 export function contributorGroupOf(row: ContributorSummary): ContributorGroup {
+  // The source files label Satta and Balvand and Baba Sundar "Bhatt". By custom they are counted
+  // with the Gursikhs (with Bhai Mardana), not among the eleven Bhatts.
+  if (/sath?a|balvand|sundar/u.test(fold(row.name))) return 'gursikh';
   const type = fold(row.type);
   if (type.includes('guru')) return 'guru';
   if (type.includes('bhagat')) return 'bhagat';

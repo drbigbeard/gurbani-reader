@@ -201,15 +201,15 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 1px
 .anginput input { flex: 1; min-height: 50px; border: 0; border-bottom: 1px solid var(--line); background: transparent; font-size: 20px; text-align: center; outline: none; }
 
 /* ---------- Darbar: listening ---------- */
-.darbar .page { padding: 12px 24px 22px; gap: 16px; min-height: 100%; }
-.darbar .top { padding: 4px 12px; }
+.darbar .page, .listening .page { padding: 12px 24px 22px; gap: 16px; min-height: 100%; }
+.darbar .top, .listening .top { padding: 4px 12px; }
 .big { font-size: 34px; font-weight: 700; line-height: 1.15; letter-spacing: -.01em; }
 .live { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; color: var(--livec); padding-right: 10px; }
 .live::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--livec); }
 .bars { display: flex; align-items: center; gap: 6px; height: 96px; }
 .bars.short { height: 44px; }
 .bars i { width: 8px; border-radius: 4px; background: var(--accent); }
-.darbar .pbtn { min-height: 54px; }
+.darbar .pbtn, .listening .pbtn { min-height: 54px; }
 .cand { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; width: 100%; }
 .cand .g { font-size: 24px; line-height: 1.4; }
 .cand .en { font-size: 15px; color: var(--ink); opacity: .85; }
@@ -268,3 +268,16 @@ a { color: var(--accent); }
 .readrow input { width: 68px; min-height: 44px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); font-size: 17px; text-align: center; outline: none; flex: none; }
 .readrow input:focus { border-color: var(--accent); }
 .readrow .pbtn { min-height: 44px; padding: 0 14px; font-size: 15px; flex: none; }
+
+/* The heading of a main screen, set off from the list beneath it like the group headings. */
+.h1.ruled { padding-bottom: 12px; margin-bottom: 6px; border-bottom: 3px double var(--line); }
+
+/* Gurmukhi keyboard in Search. */
+.chipbtn[aria-pressed='true'] { background: var(--accent); color: var(--onaccent); border-color: var(--accent); }
+.searchbar .chipbtn { flex: none; font-family: var(--gfont); font-size: 16px; padding: 0 10px; }
+.gkeys { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); border-top: 3px double var(--line); background: var(--bg); }
+.gkrow { display: flex; gap: 3px; justify-content: center; }
+.gkrow button { flex: 1 1 0; min-width: 0; max-width: 56px; min-height: 40px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-family: var(--gfont); font-size: 19px; display: inline-flex; align-items: center; justify-content: center; }
+.gkrow button:active { background: var(--hl); }
+.gkrow button.wide { flex: 4 1 0; max-width: none; font-family: inherit; font-size: 15px; }
+.gkrow button.mid { flex: 2 1 0; max-width: none; font-family: inherit; font-size: 15px; }

@@ -252,7 +252,7 @@ export function startListen(
           if (finished || stopAsked) return;
           report.checks.push({ atMs: Date.now() - startedAt, verdict: latest.verdict, top: latest.candidates[0]?.gurmukhi ?? '' });
           if (latest.verdict === 'strong') { await stopVoiceSearch(); return; }
-          if (elapsed >= PROOF_FIRST_MS) show('closer', heard);
+          if (latest.candidates.length) show('closer', heard);
         }
         // The speaker has stopped: a spoken line ends by itself.
         if (text && text === checkedText && quiet >= QUIET_END_MS) { await stopVoiceSearch(); return; }

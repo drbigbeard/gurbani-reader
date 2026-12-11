@@ -1,7 +1,7 @@
 // The listening screens, in the Darbar look: listening, getting closer, found, choices,
 // nothing found. One listen; it always ends by itself.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { corpusGateway } from '../lib/gateway';
 import {
   listenPlatform,
@@ -98,13 +98,17 @@ export function Listen({ active }: { active: boolean }) {
       )}
     </div>
   );
-  const candidates = (rows: ListenCandidate[], bars: boolean) => rows.map(row => (
-    <button className="cand" key={row.textUnitId} onClick={() => { handle.current?.stop(); open(row); }}>
-      <span className="g" lang="pa-Guru">{tidyGurmukhi(row.gurmukhi)}</span>
-      {row.english && <span className="en">{row.english}</span>}
-      <span className="meta">{row.where}</span>
-      {bars && <span className="strength"><i style={{ width: `${Math.round(row.strength * 100)}%` }} /></span>}
-    </button>
+  // Most likely first. With more than one, words say which is which (no meter).
+  const candidates = (rows: ListenCandidate[], ranked: boolean) => rows.map((row, index) => (
+    <Fragment key={row.textUnitId}>
+      {ranked && index === 0 && <p className="grouphead">Most likely</p>}
+      {ranked && index === 1 && <p className="grouphead">{rows.length > 2 ? 'Other possibilities' : 'Other possibility'}</p>}
+      <button className="cand" onClick={() => { handle.current?.stop(); open(row); }}>
+        <span className="g" lang="pa-Guru">{tidyGurmukhi(row.gurmukhi)}</span>
+        {row.english && <span className="en">{row.english}</span>}
+        <span className="meta">{row.where}</span>
+      </button>
+    </Fragment>
   ));
   const again = <button className="pbtn main" onClick={begin}><Icon name="mic" />Listen again</button>;
   const type = <button className="pbtn" onClick={() => router.replace({ name: 'search' })}><Icon name="search" />Type a few words you can hear</button>;
@@ -120,7 +124,7 @@ export function Listen({ active }: { active: boolean }) {
             <div className="grow" />
             <p className="big">Listening…</p>
             <Bars />
-            <p className="muted">Hold the phone towards the sound.<br />Listens for about 15 seconds, and never more than 30.</p>
+            <p className="muted">Hold the phone towards the sound.</p>
             <div className="grow" />
             <p className="small muted">{whereTheSoundGoes()}</p>
             <button className="pbtn" onClick={() => handle.current?.stop()}><Icon name="stop" />Stop</button>
@@ -129,10 +133,10 @@ export function Listen({ active }: { active: boolean }) {
         {view.phase === 'closer' && (
           <div className="page">
             <p className="big">It may be one of these</p>
-            {candidates(view.candidates, true)}
+            {candidates(view.candidates, view.candidates.length > 1)}
             <div className="grow" />
             <Bars count={9} short />
-            <p className="muted small">Listening a little longer. Stops by itself at 30 seconds.</p>
+            <p className="muted small">Still listening. Tap a line to open its Shabad.</p>
             <button className="pbtn" onClick={() => handle.current?.stop()}><Icon name="stop" />Stop</button>
           </div>
         )}
@@ -142,10 +146,10 @@ export function Listen({ active }: { active: boolean }) {
             <div className="dline cur"><p className="g" lang="pa-Guru">{tidyGurmukhi(rahao?.gurmukhi ?? best.gurmukhi)}</p></div>
             <p className="lab">{best.where}</p>
             <p className="lab" style={{ marginTop: 8 }}>The line heard</p>
-            <div className="cand">
+            <button className="cand" onClick={() => open(best)}>
               <span className="g" lang="pa-Guru">{tidyGurmukhi(best.gurmukhi)}</span>
               {best.english && <span className="en">{best.english}</span>}
-            </div>
+            </button>
             <div className="grow" />
             <button className="pbtn main" onClick={() => open(best)}>Open the Shabad</button>
             <button className="pbtn" onClick={() => setRefused(true)}>Not this Shabad</button>

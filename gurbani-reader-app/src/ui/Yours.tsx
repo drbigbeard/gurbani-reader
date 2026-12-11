@@ -54,7 +54,7 @@ export function Yours() {
     <div className="scroll">
       <div className="page" style={{ gap: 10 }}>
         <div className="h1row">
-          <h1 className="h1">Yours</h1>
+          <h1 className="h1">Saved</h1>
           <button className="iconbtn" aria-label="Settings" onClick={() => router.push({ name: 'settings' })}><Icon name="gear" size={22} /></button>
         </div>
         <div className="tabs" role="group" aria-label="Show">

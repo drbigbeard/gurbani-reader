@@ -16,9 +16,10 @@ import { Yours } from './ui/Yours';
 import { useRouter, type Entry, type Tab } from './ui/router';
 import { StoreProvider, useStore } from './ui/store';
 
-const DARBAR = new Set(['listen', 'heard']);
+// Listening screens keep their roomier layout but use the app's own colours (owner, 11 Dec 2026).
+const LISTENING = new Set(['listen', 'heard']);
 const NO_TABS = new Set(['listen', 'heard', 'reader']);
-const TABS: Array<[Tab, string]> = [['home', 'Home'], ['read', 'Read'], ['yours', 'Yours']];
+const TABS: Array<[Tab, string]> = [['home', 'Home'], ['read', 'Read'], ['yours', 'Saved']];
 
 function Screen({ entry, active }: { entry: Entry; active: boolean }) {
   const route = entry.route;
@@ -95,7 +96,7 @@ function Shell() {
         {router.stack.map(entry => {
           const active = entry === top;
           return (
-            <section key={entry.key} className={DARBAR.has(entry.route.name) ? 'screen darbar' : 'screen'} aria-hidden={!active}>
+            <section key={entry.key} className={LISTENING.has(entry.route.name) ? 'screen listening' : 'screen'} aria-hidden={!active}>
               <Screen entry={entry} active={active} />
             </section>
           );
