@@ -1,7 +1,9 @@
+import {matchesBani} from './rules';
 // Banis: only Banis. The groups are chips that are always in view; a star pins a Bani to the top.
 
 import { useEffect, useMemo, useState } from 'react';
 import type { TggspCollectionSummary } from '../types';
+import { Failed } from './Browse';
 import { Top } from './common';
 import { BANI_GROUPS, baniEntries, fold, sanskarEntries, type BaniEntry } from './data';
 import { Icon } from './icons';
@@ -28,7 +30,9 @@ export function Banis({ group }: { group?: string }) {
   const [list, setList] = useState<BaniEntry[] | null>(null);
   const [chosen, setChosen] = useState(group ?? 'all');
   const [filter, setFilter] = useState('');
-  useEffect(() => { void baniEntries().then(result => setList(result.list)).catch(() => setList([])); }, []);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => { void baniEntries().then(result => setList(result.list)).catch(() => setFailed(true)); }, [attempt]);
 
   const mine = useMemo(() => new Set(personal.myBaniIds ?? []), [personal.myBaniIds]);
   const star = (id: string) => setPersonal(current => ({
@@ -40,39 +44,42 @@ export function Banis({ group }: { group?: string }) {
   const wanted = fold(filter.trim());
   const shown = (list ?? []).filter(row =>
     (chosen === 'all' || (chosen === 'mine' ? mine.has(row.id) : chosen === 'dasam' ? row.dasam : row.group === chosen))
-    && (!wanted || fold(row.name).includes(wanted) || row.gurmukhi.includes(filter.trim())));
+    && matchesBani(row,filter.trim()));
   const byNitnem = (rows: BaniEntry[]) => [...rows].sort((left, right) => left.order - right.order);
   const starred = chosen === 'all' && !wanted ? shown.filter(row => mine.has(row.id)) : [];
+  const ardas=chosen==='nitnem'?list?.find(r=>r.name==='Ardaas'):null;
   const nitnem = chosen === 'all' && !wanted ? byNitnem(shown.filter(row => row.group === 'nitnem')) : [];
   const rest = chosen === 'nitnem' ? byNitnem(shown) : chosen === 'all' && !wanted ? shown.filter(row => row.group !== 'nitnem') : shown;
 
   return (
     <>
-      <Top title="Banis" />
+      <Top title={group==="nitnem"?"Nitnem":"Banis"} />
       <div className="scroll">
         <div className="page" style={{ gap: 8, paddingTop: 4 }}>
-          <div className="chips row" role="group" aria-label="Show">
+          {group!=='nitnem'&&<><div className="chips" role="group" aria-label="Show">
             <button className="chip" aria-pressed={chosen === 'all'} onClick={() => setChosen('all')}>All</button>
             {mine.size > 0 && <button className="chip" aria-pressed={chosen === 'mine'} onClick={() => setChosen('mine')}>Starred</button>}
             {BANI_GROUPS.map(([key, label]) => (
               <button key={key} className="chip" aria-pressed={chosen === key} onClick={() => setChosen(key)}>{label}</button>
             ))}
           </div>
-          <input className="filter" value={filter} onChange={event => setFilter(event.target.value)} placeholder="Find a Bani by name" aria-label="Find a Bani by name" autoCapitalize="none" autoCorrect="off" />
+          <input className="filter" value={filter} onChange={event => setFilter(event.target.value)} placeholder="Find a Bani by name" aria-label="Find a Bani by name" autoCapitalize="none" autoCorrect="off" /></>}
           {chosen === 'dasam' && (
             <p className="muted small">
               These are Banis from the Dasam Granth; the whole Granth is not in this app.
-              {__OWNER_DASAM__ ? ' Your own English shows beneath each line, marked with a saffron rail, wherever you have added it.' : ''}
+              {__OWNER_DASAM__ ? ' Your own English shows beneath each line wherever you have added it.' : ''}
             </p>
           )}
           <div className="list">
-            {!list && <p className="empty">Loading…</p>}
+            {failed && !list && <Failed again={() => { setFailed(false); setAttempt(n => n + 1); }} />}
+            {!list && !failed && <p className="empty">Loading…</p>}
             {starred.length > 0 && <p className="grouphead">Starred</p>}
             {starred.map(row => <BaniRow key={`s-${row.id}`} row={row} starred star={() => star(row.id)} open={() => open(row)} />)}
             {nitnem.length > 0 && <p className="grouphead">Nitnem</p>}
             {nitnem.map(row => <BaniRow key={row.id} row={row} starred={mine.has(row.id)} star={() => star(row.id)} open={() => open(row)} />)}
             {nitnem.length > 0 && rest.length > 0 && <p className="grouphead">All other Banis, A to Z</p>}
             {rest.map(row => <BaniRow key={row.id} row={row} starred={mine.has(row.id)} star={() => star(row.id)} open={() => open(row)} />)}
+            {ardas&&!wanted&&<><p className="grouphead">Ardaas</p><BaniRow row={ardas} open={()=>open(ardas)}/></>}
             {list && !shown.length && <p className="empty">{chosen === 'mine' ? 'Tap the star beside a Bani to keep it here.' : 'No Bani with that name.'}</p>}
           </div>
         </div>

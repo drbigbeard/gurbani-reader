@@ -2,45 +2,19 @@ import type { ReactNode } from 'react';
 import { Icon } from './icons';
 import { useStore } from './store';
 
-/** Keeps ॥ and verse numbers on the same line as the word before them. */
-const NBSP = String.fromCharCode(160);
-export function tidyGurmukhi(text: string): string {
-  return text.normalize('NFC').replace(/\s+(?=[॥੦-੯])/gu, NBSP);
-}
+export { tidyGurmukhi, tidyRoman, sourceName, whereLine } from './where';
 
-/** Transliteration as people read it: no "||" marks, no verse numbers, no "(n)". */
-export function tidyRoman(text: string): string {
-  return text
-    .replace(/\|\|?/gu, ' ')
-    .replace(/[॥।]/gu, ' ')
-    .replace(/\((n|N|m|M)\)/gu, 'n')
-    .replace(/(^|\s)\d+(?=\s|$)/gu, ' ')
-    .replace(/\s+/gu, ' ')
-    .trim();
-}
-
-export function sourceName(sourceWorkId: string | null | undefined): string {
-  if (sourceWorkId === 'source:B') return 'Vaaran Bhai Gurdas';
-  if (sourceWorkId === 'source:D') return 'Dasam Bani';
-  return '';
-}
-
-/** "Ang 44 · Siree Raag · Guru Arjan Dev Ji", with the source named when it is not Guru Granth Sahib. */
-export function whereLine(parts: { sourceWorkId?: string | null; ang?: number | null; raag?: string; contributor?: string }): string {
-  const source = sourceName(parts.sourceWorkId);
-  const place = parts.sourceWorkId === 'source:B'
-    ? (parts.ang ? `Vaar ${parts.ang}` : '')
-    : parts.ang ? `Ang ${parts.ang}` : '';
-  const raag = parts.raag && !/^(unclassified|no raag|vaaran|dasam granth)$/iu.test(parts.raag) ? parts.raag : '';
-  return [source, place, raag, parts.contributor].filter(Boolean).join(' · ');
-}
-
-export function Top({ title, gurmukhi, children, onBack }: { title?: ReactNode; gurmukhi?: boolean; children?: ReactNode; onBack?: () => void }) {
+export function Top({ title, gurmukhi, sub, onTitle, titleLabel, children, onBack }: { title?: ReactNode; gurmukhi?: boolean; sub?: string; onTitle?: () => void; titleLabel?: string; children?: ReactNode; onBack?: () => void }) {
   const { router } = useStore();
   return (
     <header className="top">
       <button className="iconbtn" aria-label="Back" onClick={onBack ?? router.back}><Icon name="back" /></button>
-      <span className={gurmukhi ? 't g' : 't'} lang={gurmukhi ? 'pa-Guru' : undefined}>{title}</span>
+      {sub !== undefined || onTitle
+        ? (() => {
+            const lines = <><span className={gurmukhi ? 'g' : undefined} lang={gurmukhi ? 'pa-Guru' : undefined}>{title}</span>{sub && <small>{sub}</small>}</>;
+            return <span className="t">{onTitle ? <button className="t2" aria-label={titleLabel} onClick={onTitle}>{lines}</button> : <span className="t2">{lines}</span>}</span>;
+          })()
+        : <span className={gurmukhi ? 't g' : 't'} lang={gurmukhi ? 'pa-Guru' : undefined}>{title}</span>}
       {children}
     </header>
   );

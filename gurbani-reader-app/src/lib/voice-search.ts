@@ -34,6 +34,8 @@ interface VoiceSearchPlugin {
   /** Android only: listens inside the app for the whole duration, restarting after each pause. */
   listenContinuous(options: { language: string; maxDurationMs: number; silenceBeep?: boolean }): Promise<{ segments: string[][] }>;
   stopContinuous(): Promise<void>;
+  /** Android only: opens this app's page in the phone's settings. */
+  openAppSettings(): Promise<void>;
   addListener(eventName: 'listenEvent', listener: (event: ListenLogEvent) => void): Promise<PluginListenerHandle>;
 }
 
@@ -104,17 +106,26 @@ export function resetVoiceRoutes(): void {
 export async function androidListenWithLog(
   maxDurationMs: number,
   onEvent: (event: ListenLogEvent) => void,
-): Promise<{ segments: string[][]; failure: string }> {
+  silenceBeep = true,
+  cancelled: () => boolean = () => false,
+): Promise<{ segments: string[][]; failure: string; code: string }> {
   await stopVoiceSearch();
   const handle = await NativeVoiceSearch.addListener('listenEvent', onEvent);
-  stopActiveSession = async () => { await NativeVoiceSearch.stopContinuous().catch(() => undefined); };
+  const stop = async () => { await NativeVoiceSearch.stopContinuous().catch(() => undefined); };
+  if (cancelled() || document.hidden) {
+    await handle.remove().catch(()=>undefined);
+    return {segments:[],failure:'Listening was interrupted.',code:'INTERRUPTED'};
+  }
+  stopActiveSession = stop;
   try {
-    const { segments } = await NativeVoiceSearch.listenContinuous({ language: 'pa-IN', maxDurationMs, silenceBeep: true });
-    return { segments: segments ?? [], failure: '' };
+    // Only an explicit choice on this phone permits a temporary mute.
+    const { segments } = await NativeVoiceSearch.listenContinuous({ language: 'pa-IN', maxDurationMs, silenceBeep });
+    return { segments: segments ?? [], failure: '', code: '' };
   } catch (error) {
-    return { segments: [], failure: errorCode(error) === 'NO_MATCH' ? '' : errorMessage(error) };
+    const code = errorCode(error);
+    return { segments: [], failure: code === 'NO_MATCH' ? '' : errorMessage(error), code: code === 'NO_MATCH' ? '' : code || 'FAILED' };
   } finally {
-    stopActiveSession = null;
+    if (stopActiveSession === stop) stopActiveSession = null;
     await handle.remove().catch(() => undefined);
   }
 }
@@ -180,6 +191,12 @@ async function gatherCapabilities(): Promise<VoiceCapabilities> {
     capabilities.browserAvailable = Boolean(webRecognizer());
   }
   return capabilities;
+}
+
+/** Android: opens the phone's settings page for this app, where the microphone can be allowed. */
+export async function openAppSettings(): Promise<boolean> {
+  if (Capacitor.getPlatform() !== 'android') return false;
+  try { await NativeVoiceSearch.openAppSettings(); return true; } catch { return false; }
 }
 
 export function activeVoiceRoute(): string {
@@ -321,7 +338,7 @@ async function listenOnAndroid(locale: string, options: VoiceListenOptions): Pro
       const transcripts = uniqueMatches(transcriptsFromSegments(segments ?? []));
       if (transcripts.length) return transcripts;
     } catch (error) {
-      if (errorCode(error) === 'PERMISSION') throw new VoicePermissionError(errorMessage(error));
+      if (errorCode(error).startsWith('PERMISSION')) throw new VoicePermissionError(errorMessage(error));
       // It listened for the whole time and recognised nothing: the pop-up would not do better.
       if (errorCode(error) === 'NO_MATCH') throw new VoiceNoResultError(errorMessage(error));
       // Otherwise the in-app recogniser itself failed: use the pop-up, as earlier builds did.

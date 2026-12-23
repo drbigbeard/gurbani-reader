@@ -6,6 +6,8 @@ const lexicalTokens = (line: CanonicalLine): string[] =>
   Array.from(line.gurmukhi.matchAll(/[\p{L}\p{M}]+/gu), match => match[0].normalize('NFC'));
 
 export interface CorpusGateway {
+  adjacent?(id:string, step:number):Promise<string|null>;
+  separateVaar?():Promise<CanonicalLine[]>;
   resolveCandidates(query: string): Promise<SearchCandidate[]>;
   exactWordStats(gurmukhi: string, filters?: SearchFilters): Promise<WordStats>;
   getLines(ang?: number, sourceWorkId?: string): Promise<CanonicalLine[]>;
@@ -20,13 +22,15 @@ export interface CorpusGateway {
   getTextUnit(textUnitId: string): Promise<ShabadView>;
   contributorUnits(contributorId: string, sourceWorkId?: string, limit?: number, offset?: number): Promise<TextUnitSummary[]>;
   /** options.heard: the query is speech-recogniser text, so letters that sound alike are treated as the same. */
-  searchCorpus(query: string, filters?: SearchFilters, limit?: number, mode?: SearchMode, options?: { heard?: boolean }): Promise<CorpusSearchResponse>;
+  searchCorpus(query: string, filters?: SearchFilters, limit?: number, mode?: SearchMode, options?: { heard?: boolean; english?: boolean }): Promise<CorpusSearchResponse>;
   concordance(gurmukhi: string, filters?: SearchFilters, limit?: number, offset?: number): Promise<ConcordancePage>;
   providerCoverage(): Promise<ProviderCoverage>;
   unmappedProviderAnalyses(limit?: number, offset?: number): Promise<ProviderAnalysis[]>;
   relatedForms(gurmukhi: string, sourceWorkId?: string, limit?: number): Promise<RelatedForm[]>;
   groupedFrequency(forms: string[], filters?: SearchFilters): Promise<GroupedFrequency>;
   raagSummaries(sourceWorkId?: string): Promise<RaagSummary[]>;
+  /** The Raags and sections in which one contributor has Bani, in the order they stand. */
+  contributorRaags?(contributorId: string, sourceWorkId?: string): Promise<Array<{ name: string; unitCount: number }>>;
   raagContributorSummaries(raag: string, sourceWorkId?: string): Promise<RaagContributorSummary[]>;
   raagUnits(raag: string, sourceWorkId?: string, limit?: number, offset?: number, contributorIds?: string | string[]): Promise<TextUnitSummary[]>;
   namedBanis(sourceWorkId?: string): Promise<BaniSummary[]>;
@@ -35,6 +39,7 @@ export interface CorpusGateway {
   getTggspCollection(code: string): Promise<BaniView>;
   linesByIds(ids: string[]): Promise<CanonicalLine[]>;
   textUnitsByIds(ids: string[]): Promise<TextUnitSummary[]>;
+  meaningLines?(ids:string[]):Promise<CanonicalLine[]>;
   lineSummaries?(ids: string[]): Promise<Map<string, LineSummary>>;
   wordCount?(word: string, scope?: WordScope): Promise<WordCount>;
   wordLines?(word: string, scope?: WordScope, limit?: number, offset?: number): Promise<WordLine[]>;

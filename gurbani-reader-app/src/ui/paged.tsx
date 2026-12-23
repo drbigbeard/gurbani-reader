@@ -26,8 +26,13 @@ export function usePaged<T>(load: (limit: number, offset: number) => Promise<T[]
 }
 
 export function PagedFoot({ state, more, empty, count }: { state: 'loading' | 'more' | 'end' | 'failed'; more: () => void; empty: string; count: number }) {
+  const sentinel=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{if(state!=='more'||!sentinel.current||!window.IntersectionObserver)return;
+    const observer=new IntersectionObserver(entries=>{if(entries[0]?.isIntersecting){observer.disconnect();more()}},{rootMargin:'240px'});
+    observer.observe(sentinel.current);return ()=>observer.disconnect();
+  },[state,more]);
   if (state === 'loading') return <p className="empty">{count ? 'Loading more…' : 'Loading…'}</p>;
-  if (state === 'failed') return <p className="empty">This could not be loaded.</p>;
-  if (state === 'more') return <button className="pbtn more" onClick={more}>Show more</button>;
+  if (state === 'failed') return <p className="empty">This could not be loaded. <button className="chip" onClick={more}>Try again</button></p>;
+  if (state === 'more') return <button ref={sentinel} className="pbtn more" onClick={more}>Show more</button>;
   return count ? null : <p className="empty">{empty}</p>;
 }

@@ -1,9 +1,10 @@
 import { Capacitor } from '@capacitor/core';
-import { CapacitorSQLite, SQLiteConnection, type SQLiteDBConnection } from '@capacitor-community/sqlite';
+import type { SQLiteDBConnection } from '@capacitor-community/sqlite';
+import { phoneSqlite } from './phone-sqlite';
 
 const DATABASE = 'gurbani_reader_personal';
 const VERSION = 1;
-const sqlite = new SQLiteConnection(CapacitorSQLite);
+const sqlite = phoneSqlite;
 let connection: Promise<SQLiteDBConnection> | null = null;
 
 const PERSONAL_SCHEMA = `
@@ -57,15 +58,66 @@ export async function readPersonalState<T>(key: string): Promise<T | null> {
   const result = await db.query('SELECT value_json AS value FROM user_state WHERE key = ?', [key]);
   const raw = result.values?.[0]?.value;
   if (typeof raw !== 'string') return null;
-  try { return JSON.parse(raw) as T; } catch { return null; }
+  return JSON.parse(raw) as T;
 }
 
-export async function writePersonalState<T>(key: string, value: T): Promise<void> {
+let pending=Promise.resolve();
+function serial(action:()=>Promise<void>){
+  const next=pending.then(action);
+  pending=next.catch(()=>{});
+  return next;
+}
+
+export function writePersonalState<T>(key:string,value:T){
+  return serial(()=>writeOne(key,value));
+}
+
+export function restorePair(personal:unknown,preferences:unknown){
+  const keys=['gurbani:personal:v1','gurbani:preferences:v3'];
+  const data=[JSON.stringify(personal),JSON.stringify(preferences)];
+  return serial(async()=>{
+    if(!personalStoreSupported()){
+      const old=keys.map(k=>localStorage.getItem(k));
+      try{
+        keys.forEach((k,i)=>localStorage.setItem(k,data[i]));
+        if(keys.some((k,i)=>localStorage.getItem(k)!==data[i]))throw new Error('Restore could not be verified.');
+      }catch(error){
+        keys.forEach(k=>localStorage.removeItem(k));
+        old.forEach((v,i)=>{if(v!==null)localStorage.setItem(keys[i],v)});
+        throw error;
+      }
+      return;
+    }
+    const db=await openPersonalDatabase();
+    const now=new Date().toISOString();
+    await db.beginTransaction();
+    try{
+      await db.run('INSERT OR REPLACE INTO user_state(key,value_json,updated_at) VALUES (?,?,?),(?,?,?)',
+        [keys[0],data[0],now,keys[1],data[1],now],false);
+      for(const [i,k] of keys.entries()){
+        const row=await db.query('SELECT value_json FROM user_state WHERE key=?',[k]);
+        if(row.values?.[0]?.value_json!==data[i])throw new Error('Restore could not be verified.');
+      }
+      await db.commitTransaction();
+    }catch(error){await db.rollbackTransaction();throw error}
+  });
+}
+
+async function writeOne<T>(key: string, value: T): Promise<void> {
   if (!personalStoreSupported()) return;
-  const db = await openPersonalDatabase();
-  await db.run(`INSERT INTO user_state(key, value_json, updated_at) VALUES (?, ?, ?)
-    ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
-  [key, JSON.stringify(value), new Date().toISOString()]);
+  const write = async () => {
+    const db = await openPersonalDatabase();
+    await db.run(`INSERT INTO user_state(key, value_json, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
+    [key, JSON.stringify(value), new Date().toISOString()]);
+  };
+  try { await write(); }
+  catch {
+    // The phone may have dropped the connection (the app was in the background, say).
+    // Open it afresh and try once more before reporting a failed save.
+    connection = null;
+    await write();
+  }
 }
 
 async function openPersonalDatabase(): Promise<SQLiteDBConnection> {
@@ -80,5 +132,6 @@ async function openPersonalDatabase(): Promise<SQLiteDBConnection> {
     await db.execute(PERSONAL_SCHEMA, true);
     return db;
   })();
-  return connection;
+  try { return await connection; }
+  catch (error) { connection=null; throw error; }
 }

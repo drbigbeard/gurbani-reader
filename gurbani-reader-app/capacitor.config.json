@@ -1,6 +1,6 @@
 {
-  "appId": "app.gurbani.reader.local",
-  "appName": "Shabad Sojhi",
+  "appId": "app.gurbani.reader.local.preview",
+  "appName": "Sojhi Preview",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"

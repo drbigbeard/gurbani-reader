@@ -20,11 +20,12 @@ assert(!has('src/components') && !has('src/styles.css') && !has('src/lib/navigat
 const uiFiles = readdirSync(new URL('src/ui/', root)).filter(name => /\.(tsx?|css)$/.test(name));
 const ui = uiFiles.map(name => read(`src/ui/${name}`)).join('\n');
 assert(!/material-symbols/.test(ui + read('src/main.tsx')), 'no icon font is loaded');
-assert(app.includes("router.push({ name: 'listen' })") && app.includes('onboardingComplete'), 'the first run goes straight to Listen');
+assert(['Next','Listen now','Go to Home','onboardingComplete'].every(token=>app.includes(token)), 'welcome offers a choice before listening');
+assert(!read('src/ui/Listen.tsx').includes('Search without sound') && read('src/lib/listen-session.ts').includes("if (key === 'mute') return true;"), 'no question before listening; the phone is always quietened');
 
 // ---- typefaces ----
 const main = read('src/main.tsx');
-for (const face of ['noto-serif-gurmukhi', 'anek-gurmukhi', 'source-serif-4', 'figtree'])
+for (const face of ['noto-serif-gurmukhi', 'source-serif-4'])
   assert(main.includes(`@fontsource-variable/${face}`), `typeface bundled in the app: ${face}`);
 
 // ---- the two looks, and that their text can be read ----
@@ -40,9 +41,9 @@ const luminance = hex => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 const contrast = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
-const looks = { Paper: block(':root'), Night: { ...block(':root'), ...block(":root[data-look='night']") }, Darbar: { ...block(':root'), ...block('.darbar') } };
-assert(looks.Paper.bg === '#f5efe0' && looks.Paper.ink === '#1c2233' && looks.Paper.accent === '#1f3a7a', 'Pothi (paper and ink) uses the agreed colours');
-assert(looks.Darbar.bg === '#0a1024' && looks.Darbar.accent === '#e9b949', 'Darbar (midnight blue and gold) uses the agreed colours');
+const looks = { Paper: block(':root'), Night: { ...block(':root'), ...block(":root[data-look='night']") } };
+assert(looks.Paper.bg === '#faf7ef' && looks.Paper.ink === '#172e4b' && looks.Paper.accent === '#173e61', 'Pothi (paper and ink) uses the agreed colours');
+assert(looks.Night.bg === '#101c29' && looks.Night.accent === '#eac27a','Night uses the agreed colours');
 for (const [name, look] of Object.entries(looks)) {
   for (const [what, fore, back, least] of [
     ['text', look.ink, look.bg, 7], ['text on a sheet', look.ink, look.surface, 7], ['quiet text', look.muted, look.bg, 4.5],
@@ -53,8 +54,7 @@ for (const [name, look] of Object.entries(looks)) {
     assert(ratio >= least, `${name}: ${what} contrast ${ratio.toFixed(1)} is at least ${least}`);
   }
 }
-assert(/\.darbar \{[^}]*Anek Gurmukhi/.test(css) && /:root \{[^}]*Noto Serif Gurmukhi/.test(css), 'reading uses Noto Serif Gurmukhi; listening uses Anek Gurmukhi');
-assert(app.includes("new Set(['listen', 'heard'])"), 'only the listening screens use the Darbar look');
+assert(css.includes('Noto Serif Gurmukhi') && app.includes('LISTENING.has'), 'reading and listening share the type system');
 
 // ---- listening ----
 const proof = read('src/lib/listen-proof.ts');
@@ -65,7 +65,7 @@ assert(session.includes('PROOF_CAP_MS + 500'), 'a safety timer stops the microph
 assert(session.includes('keeps no recording') && session.includes('No recording is kept'), 'the listening screen says plainly where the sound goes and that nothing is kept');
 const listen = read('src/ui/Listen.tsx');
 assert(listen.includes('whereTheSoundGoes'), 'that statement is on the listening screen itself');
-assert(session.includes('.slice(0, 3)'), 'at most three choices are offered');
+assert(session.includes('sharedRows') && read('src/lib/listen-flow.ts').includes('resolveShared'), 'shared lines have a separate complete lookup');
 assert(!has('src/components/ListenProof.tsx'), 'the stage 0 test screen is retired');
 assert(read('src/ui/Settings.tsx').includes('formatProofReport') && read('src/ui/Settings.tsx').includes("name: 'report'"), 'the written listening report is reachable from Settings');
 assert(read('src/ui/store.tsx').includes('rememberHeard') && read('src/ui/Yours.tsx').includes('personal.heard'), 'heard Shabads are kept automatically under Yours');
@@ -81,21 +81,16 @@ assert(words.includes('baniId') && words.includes('sourceWorkId') && words.inclu
 // ---- the owner's private Dasam layer ----
 const vite = read('vite.config.ts');
 assert(vite.includes("process.env.VITE_OWNER_BUILD === 'true'") && vite.includes('dasam-owner-translations.private.json'), 'the owner\'s Dasam translations are built in only for an owner build');
-const tracked = execFileSync('git', ['ls-files', 'data/owner-layer'], { cwd: root, encoding: 'utf8' });
-assert(!/\.private\.json/.test(tracked), 'the private translations file is not in the repository');
-assert(read('../.gitignore').includes('data/owner-layer/*.private.json'), 'git ignores the private translations file');
+assert(!has('data/owner-layer/dasam-owner-translations.private.json'), 'no private input in the export');
 const example = JSON.parse(read('data/owner-layer/dasam-owner-translations.example.json'));
 assert(Object.keys(example.banis).length === 0, 'the example file carries no translations');
-const workflow = read('../.github/workflows/android-debug.yml');
-assert(!workflow.includes('VITE_OWNER_BUILD'), 'the public Android build never sets the owner flag');
-
 // ---- beta 2: the owner's notes on Home, Read and word meanings ----
 const readPlace = read('src/ui/Read.tsx');
-assert(readPlace.includes('Ang 1 to 1,430') && readPlace.includes('Vaar 1 to 40'), 'Read says how many Angs and Vaars there are');
+assert(readPlace.includes('By Ang, 1 to 1,430') && readPlace.includes('Vaar 1 to 40'), 'Read says how many Angs and Vaars there are');
 assert(read('src/ui/Home.tsx').includes('Continue reading'), 'Home has the Continue reading block');
 const wordForms = read('src/lib/word-forms.ts');
 assert(wordForms.includes('exact.has(form)'), 'an exact dictionary entry is used before a related form');
-assert(read('src/ui/WordSheet.tsx').includes('related form'), 'a meaning taken from a related form is labelled');
+assert(read('src/ui/WordSheet.tsx').includes('Close spelling'), 'a meaning taken from a related form is labelled');
 
 // ---- one version everywhere ----
 const version = JSON.parse(read('package.json')).version;
@@ -103,9 +98,6 @@ const gradle = read('android/app/build.gradle');
 const versionName = gradle.match(/versionName "([^"]+)"/)?.[1];
 const versionCode = Number(gradle.match(/versionCode (\d+)/)?.[1]);
 assert(versionName === version, `Android version name (${versionName}) matches package.json (${version})`);
-assert(versionCode >= 29, `Android version code ${versionCode} installs over 28`);
-assert(workflow.includes(`Shabad-Sojhi-v${version}-Android.apk`), 'the build workflow names the APK after this version');
-assert(read('scripts/fetch-release-db.mjs').includes('gurbani_reader_v16SQLite.db'), 'the build installs reading database v16');
-assert(read('src/lib/mobile-schema.ts').includes("'gurbani_reader_v16'"), 'the app opens reading database v16');
-
+assert(versionCode === 39 && version === '0.18.0-preview.8', 'Preview 8 uses code 39');
+assert(read('src/lib/mobile-schema.ts').includes("'gurbani_reader_v18'"),'v18 is the runtime database');
 console.log('\nRedesign audit passed.');

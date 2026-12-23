@@ -5,19 +5,13 @@
 //  - it carries on only while the match is not strong, looking again every 5 seconds;
 //  - it stops at 30 seconds whatever happens (enforced on the phone side as well);
 //  - a spoken line ends by itself shortly after the speaker stops;
-//  - nothing is kept: no sound ever reaches this file, only the recogniser's words.
+//  - only recognised words reach this file. Detailed reports require a device-local opt-in.
 
 import { Capacitor } from '@capacitor/core';
 import { corpusGateway } from './gateway';
 import { defaultSearchFilters } from './filters';
-import {
-  heardVerdict,
-  identifyHeard,
-  locateLine,
-  wordsHeardIn,
-  type HeardCandidate,
-  type HeardVerdict,
-} from './heard-match';
+import { locateLine, wordsHeardIn, type HeardVerdict } from './heard-match';
+import { sharedRows, offerForHeard } from './listen-flow';
 import {
   PROOF_CAP_MS,
   PROOF_FIRST_MS,
@@ -70,6 +64,8 @@ export interface ListenView {
   /** The recogniser's best version of what it heard, shown small and correctable. */
   heard: string;
   problem: string;
+  /** Why it failed, as the phone side named it (see listen-flow.ts). */
+  problemCode?: string;
 }
 
 export interface ListenHandle {
@@ -86,8 +82,10 @@ export function listenPlatform(): 'android' | 'ios' | 'web' {
 
 /** The plain statement of where the sound goes, shown on the listening screen itself. */
 export function whereTheSoundGoes(platform = listenPlatform()): string {
+  // Which speech service runs is the phone's choice (it is named in the listening report), and
+  // it may use the internet: nothing here promises that the sound stays on the phone.
   if (platform === 'android')
-    return 'The sound is turned into words by the Google speech service on this phone. Shabad Sojhi keeps no recording.';
+    return 'The sound is turned into words by this phone’s own speech service, which may use the internet. Shabad Sojhi keeps no recording.';
   if (platform === 'ios')
     return 'The sound is sent to the Shabad Sojhi speech service, which uses Google Cloud to turn it into words. No recording is kept.';
   return 'This preview has no microphone. On a phone the sound is turned into words and no recording is kept.';
@@ -100,34 +98,23 @@ export interface Matched {
 
 /** Finds the Shabads for what was heard. Results are always lines from the reading database. */
 export async function matchHeard(transcripts: string[]): Promise<Matched> {
-  const heard = transcripts.filter(Boolean);
-  if (!heard.length) return { verdict: 'nothing', candidates: [] };
-  const ranked: HeardCandidate<CorpusSearchResult>[] = await identifyHeard(
-    heard,
+  const offer = await offerForHeard<CorpusSearchResult>(
+    transcripts,
     async query =>
       (await corpusGateway.searchCorpus(query, defaultSearchFilters, 20, 'auto', { heard: true })).results,
-    5,
+    undefined, async ids=>sharedRows(await corpusGateway.linesByIds(ids)),
   );
-  const verdict = heardVerdict(ranked, wordsHeardIn(heard));
-  const seen = new Set<string>();
-  const candidates: ListenCandidate[] = [];
-  for (const [index, row] of ranked.entries()) {
-    // The same line standing in two places is shown once.
-    const key = row.best.gurmukhi.replace(/[\s॥੦-੯]+/gu, '');
-    if (seen.has(key)) continue;
-    seen.add(key);
-    candidates.push({
-      textUnitId: row.textUnitId,
-      lineId: row.best.lineId,
-      gurmukhi: row.best.gurmukhi,
-      transliteration: row.best.transliteration,
-      english: row.best.english,
-      where: row.best.subtitle,
-      strength: Math.max(0.12, Math.min(1, row.windows / Math.max(1, row.windowsSearched))),
-      verdict: index === 0 ? verdict : 'possible',
-    });
-  }
-  const shown = candidates.slice(0, 3);
+  const verdict = offer.verdict;
+  const shown: ListenCandidate[] = offer.rows.map(({ found: row, verdict: rowVerdict, strength }) => ({
+    textUnitId: row.textUnitId,
+    lineId: row.best.lineId,
+    gurmukhi: row.best.gurmukhi,
+    transliteration: row.best.transliteration,
+    english: row.best.english,
+    where: row.best.subtitle,
+    strength,
+    verdict: rowVerdict,
+  }));
   // The meaning and the place of each line, read from the database like the line itself.
   const details = await corpusGateway.lineSummaries?.(shown.map(row => row.lineId ?? '')).catch(() => undefined);
   for (const row of shown) {
@@ -170,12 +157,29 @@ export function loadListenReports(): ProofReport[] {
   }
 }
 
-export function saveListenReports(reports: ProofReport[]): void {
+// Device-local consent is deliberately excluded from portable backups.
+let reportGeneration = 0;
+export function listeningOption(key: 'mute' | 'reports'): boolean {
+  // Owner's ruling, 23 December 2026: the phone is always quietened while it listens. Not a choice.
+  if (key === 'mute') return true;
+  try { return localStorage.getItem('sojhi:listen:' + key) === 'yes'; } catch { return false; }
+}
+export function setListeningOption(key: 'mute' | 'reports', enabled: boolean): boolean {
+  if (key === 'reports') reportGeneration++;
   try {
-    localStorage.setItem(REPORT_KEY, JSON.stringify(reports.slice(0, KEEP_REPORTS)));
-  } catch {
-    // Storage full or unavailable: listening still works without the written report.
-  }
+    const name = 'sojhi:listen:' + key;
+    if (enabled) localStorage.setItem(name, 'yes'); else localStorage.removeItem(name);
+    return listeningOption(key) === enabled;
+  } catch { return false; }
+}
+export function saveListenReports(reports: ProofReport[]): boolean {
+  if (!reports.length) reportGeneration++;
+  try {
+    const value = reports.length ? JSON.stringify(reports.slice(0, KEEP_REPORTS)) : null;
+    if (value === null) localStorage.removeItem(REPORT_KEY);
+    else localStorage.setItem(REPORT_KEY, value);
+    return localStorage.getItem(REPORT_KEY) === value;
+  } catch { return false; }
 }
 
 function keepReport(report: ProofReport, matched: Matched): void {
@@ -191,7 +195,7 @@ function keepReport(report: ProofReport, matched: Matched): void {
   saveListenReports([report, ...loadListenReports().filter(row => row.id !== report.id)]);
 }
 
-function finalView(matched: Matched, heard: string[], problem: string): ListenView {
+function finalView(matched: Matched, heard: string[], problem: string, problemCode = ''): ListenView {
   const phase: ListenPhase = problem && !matched.candidates.length
     ? 'problem'
     : matched.verdict === 'strong'
@@ -199,7 +203,7 @@ function finalView(matched: Matched, heard: string[], problem: string): ListenVi
       : matched.candidates.length
         ? 'choices'
         : 'nothing';
-  return { phase, candidates: matched.candidates, heard: heard[0] ?? '', problem };
+  return { phase, candidates: matched.candidates, heard: heard[0] ?? '', problem, problemCode: phase === 'problem' ? problemCode || 'FAILED' : '' };
 }
 
 /**
@@ -216,7 +220,9 @@ export function startListen(
     stopAsked = true;
     void stopVoiceSearch();
   };
+  const generation = listeningOption('reports') ? reportGeneration : -1;
   const report = blankReport(platform, 'one listen');
+  let failureCode = '';
   let latest: Matched = { verdict: 'nothing', candidates: [] };
   const show = (phase: ListenPhase, heard: string[]) =>
     onView({ phase, candidates: latest.candidates, heard: heard[0] ?? '', problem: '' });
@@ -229,7 +235,7 @@ export function startListen(
     const safety = setTimeout(() => void stopVoiceSearch(), PROOF_CAP_MS + 500);
     const session = androidListenWithLog(PROOF_CAP_MS, event => {
       if (event.type !== 'level') events.push(event);
-    }).finally(() => { finished = true; });
+    }, listeningOption('mute'),()=>stopAsked).finally(() => { finished = true; clearTimeout(safety); });
     const watcher = (async () => {
       let lastText = '';
       let lastChangeAt = startedAt;
@@ -263,6 +269,7 @@ export function startListen(
     await watcher;
     report.android = summariseAndroidEvents(events);
     report.failure = result.failure;
+    failureCode = result.code;
     const fromEvents = transcriptsFromSegments(segmentsSoFar(events));
     const fromResult = transcriptsFromSegments(result.segments);
     return fromResult.length ? fromResult : fromEvents;
@@ -302,7 +309,10 @@ export function startListen(
 
   const preview = async (): Promise<string[]> => {
     for (let waited = 0; waited < 2_400 && !stopAsked; waited += 200) await wait(200);
-    if (!previewHeard.length) { report.failure = 'This preview has no microphone.'; return []; }
+    // The browser preview can stand in for each kind of failure: #problem=OFFLINE and so on.
+    const staged = /problem=([A-Z_]+)/u.exec(globalThis.location?.hash ?? '');
+    if (staged) { report.failure = 'Staged in the preview.'; failureCode = staged[1]; return []; }
+    if (!previewHeard.length) { report.failure = 'This preview has no microphone.'; failureCode = 'PREVIEW'; return []; }
     latest = await matchHeard(previewHeard);
     if (latest.verdict !== 'strong' && !stopAsked) {
       show('closer', previewHeard);
@@ -321,9 +331,11 @@ export function startListen(
       report.failure = reason instanceof Error ? reason.message : String(reason);
     } finally {
       await stopVoiceSearch().catch(() => undefined);
-      keepReport(report, latest);
+      if (generation === reportGeneration && listeningOption('reports')) keepReport(report, latest);
     }
-    return finalView(latest, heard, report.failure);
+    // Stopped by the reader before anything was heard: that is not a fault of the phone.
+    if (stopAsked && !heard.length && failureCode === 'INTERRUPTED') { report.failure = ''; failureCode = ''; }
+    return finalView(latest, heard, report.failure, failureCode);
   })();
   return { stop, done };
 }
@@ -350,7 +362,7 @@ export function startFindLineAgain(lines: AgainLine[], previewHeard: string[] = 
         const safety = setTimeout(() => void stopVoiceSearch(), AGAIN_CAP_MS + 500);
         const session = androidListenWithLog(AGAIN_CAP_MS, event => {
           if (event.type !== 'level') events.push(event);
-        }).finally(() => { finished = true; });
+        }, listeningOption('mute'),()=>stopAsked).finally(() => { finished = true; clearTimeout(safety); });
         const watcher = (async () => {
           let checked = '';
           while (!finished && !stopAsked) {

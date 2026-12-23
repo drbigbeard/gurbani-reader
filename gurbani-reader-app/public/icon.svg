@@ -1,6 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
-  <title id="title">Shabad Sojhi icon</title>
-  <rect width="512" height="512" rx="112" fill="#F5EFE3"/>
-  <path d="M112 202V112h90M310 112h90v90M400 310v90h-90M202 400h-90v-90" fill="none" stroke="#38478B" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="256" y="324" text-anchor="middle" font-size="220" font-weight="700" font-family="Noto Sans Gurmukhi, Raavi, sans-serif" fill="#222B49">ਸ</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><rect width="100" height="100" rx="23" fill="#172e4b"/><g transform="translate(50,50) scale(1) translate(-50,-50)"><path fill="#FFFCED" d="M18 41 Q34 39 47 50 V77 Q34 68 18 70ZM82 41 Q66 39 53 50 V77 Q66 68 82 70Z"/><path fill="#ebb667" d="M50 17Q36 33 50 43Q64 33 50 17M30 25Q30 37 41 39Q41 30 30 25M70 25Q70 37 59 39Q59 30 70 25"/></g></svg>

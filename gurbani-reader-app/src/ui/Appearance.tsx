@@ -1,25 +1,47 @@
 // One appearance sheet for reading and for the heard Shabad: layers, size, look, scrolling.
 
-import { useEffect } from 'react';
+import { useEffect,useRef,useState } from 'react';
 import { OVERLAY_CLOSE_EVENT } from './router';
+import { Icon } from './icons';
 import { useStore } from './store';
 
-export function Sheet({ close, children, clear = false, label }: { close: () => void; children: React.ReactNode; clear?: boolean; label: string }) {
+export function Sheet({ close, children, clear = false, label, title, gurmukhi }: { close: () => void; children: React.ReactNode; clear?: boolean; label: string; title?: React.ReactNode; gurmukhi?: boolean }) {
+  const [expanded,setExpanded]=useState(false);
+  const start=useRef(0);
+  const panel=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const last=document.activeElement as HTMLElement|null;
+    const dialog=panel.current;
+    if (!dialog?.contains(document.activeElement)) dialog?.focus({preventScroll:true});
+    return ()=>last?.focus({preventScroll:true});
+  },[]);
   useEffect(() => {
     window.addEventListener(OVERLAY_CLOSE_EVENT, close);
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener(OVERLAY_CLOSE_EVENT, close); window.removeEventListener('keydown', onKey); };
   }, [close]);
+  const containFocus = (event:React.KeyboardEvent) => {
+    if (event.key!=='Tab'||clear||!panel.current) return;
+    const controls=[...panel.current.querySelectorAll<HTMLElement>('button:not(:disabled),input,textarea,summary,[tabindex="0"]')].filter(el=>el.getClientRects().length);
+    const first=controls[0], last=controls.at(-1);
+    if (event.shiftKey && (event.target===first || event.target===panel.current)){event.preventDefault();last?.focus();}
+    if (!event.shiftKey && event.target===last){event.preventDefault();first?.focus();}
+  };
   return (
     <div className={clear ? 'backdrop clear' : 'backdrop'} data-overlay onClick={clear ? undefined : close}>
-      <div className="sheet" role="dialog" aria-label={label} onClick={event => event.stopPropagation()}>{children}</div>
+      <div ref={panel} tabIndex={-1} className={'sheet'+(expanded?' expanded':'')} role="dialog" aria-modal={!clear} onKeyDown={containFocus} aria-label={label} onClick={event => event.stopPropagation()}>
+        <div className="sheethead" onTouchStart={e=>{start.current=e.touches[0].clientY}} onTouchEnd={e=>{if(e.changedTouches[0].clientY-start.current>55)close()}}>
+          <button className="iconbtn" aria-label={expanded?'Reduce panel':'Expand panel'} onClick={()=>setExpanded(v=>!v)}><Icon name={expanded?'down':'up'}/></button>
+          <span className={gurmukhi ? 'title g' : 'title'} lang={gurmukhi ? 'pa-Guru' : undefined}>{title ?? label}</span><button className="iconbtn" aria-label="Close" onClick={close}><Icon name="close"/></button>
+        </div>{children}</div>
     </div>
   );
 }
 
-export function Switch({ on, set, label }: { on: boolean; set: (value: boolean) => void; label: string }) {
-  return <button className="switch" role="switch" aria-checked={on} aria-label={label} onClick={() => set(!on)} />;
+/** A whole row that switches something on or off: the row is the control, 48px high. */
+export function SwitchRow({ on, set, label }: { on: boolean; set: (value: boolean) => void; label: string }) {
+  return <button className="setrow" role="switch" aria-checked={on} onClick={() => set(!on)}><span>{label}</span><span className="switch" aria-hidden="true" /></button>;
 }
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, Math.round(value * 100) / 100));
@@ -35,10 +57,27 @@ export function Appearance({ close, reading }: { close: () => void; reading: boo
   };
   return (
     <Sheet close={close} label="Appearance">
-      <h2>Layers</h2>
-      <div className="setrow"><span className="g" lang="pa-Guru">ਗੁਰਬਾਣੀ</span><Switch label="Gurbani" on={prefs.showGurmukhi} set={value => layer('showGurmukhi', value)} /></div>
-      <div className="setrow"><span>Transliteration</span><Switch label="Transliteration" on={prefs.showTransliteration} set={value => layer('showTransliteration', value)} /></div>
-      <div className="setrow"><span>Meaning</span><Switch label="Meaning" on={prefs.showMeaning} set={value => layer('showMeaning', value)} /></div>
+      <h2>Size</h2>
+      <div className="setrow">
+        <span>Gurbani</span>
+        <span className="seg">
+          <button aria-label="Smaller Gurbani" onClick={() => set({ textScale: clamp(prefs.textScale - 0.1, 0.7, 2) })}>A−</button>
+          <button aria-label="Larger Gurbani" onClick={() => set({ textScale: clamp(prefs.textScale + 0.1, 0.7, 2) })}>A+</button>
+        </span>
+      </div>
+      <div className="setrow">
+        <span>Other text</span>
+        <span className="seg">
+          <button aria-label="Smaller transliteration and meaning" onClick={() => set({ transliterationScale: clamp(prefs.transliterationScale - 0.1, 0.7, 1.8) })}>A−</button>
+          <button aria-label="Larger transliteration and meaning" onClick={() => set({ transliterationScale: clamp(prefs.transliterationScale + 0.1, 0.7, 1.8) })}>A+</button>
+        </span>
+      </div>
+      <h2>Show</h2>
+      <div className="chips" role="group" aria-label="Show">
+        <button className="chip g" lang="pa-Guru" aria-label="Gurbani" aria-pressed={prefs.showGurmukhi} onClick={() => layer('showGurmukhi', !prefs.showGurmukhi)}>ਗੁਰਬਾਣੀ</button>
+        <button className="chip" aria-pressed={prefs.showTransliteration} onClick={() => layer('showTransliteration', !prefs.showTransliteration)}>Transliteration</button>
+        <button className="chip" aria-pressed={prefs.showMeaning} onClick={() => layer('showMeaning', !prefs.showMeaning)}>Meaning</button>
+      </div>
       {prefs.showMeaning && (
         <>
           <div className="setrow">
@@ -64,21 +103,6 @@ export function Appearance({ close, reading }: { close: () => void; reading: boo
           </div>
         </>
       )}
-      <h2>Size</h2>
-      <div className="setrow">
-        <span>Gurbani</span>
-        <span className="seg">
-          <button aria-label="Smaller Gurbani" onClick={() => set({ textScale: clamp(prefs.textScale - 0.1, 0.7, 2) })}>A−</button>
-          <button aria-label="Larger Gurbani" onClick={() => set({ textScale: clamp(prefs.textScale + 0.1, 0.7, 2) })}>A+</button>
-        </span>
-      </div>
-      <div className="setrow">
-        <span>Transliteration and meaning</span>
-        <span className="seg">
-          <button aria-label="Smaller transliteration and meaning" onClick={() => set({ transliterationScale: clamp(prefs.transliterationScale - 0.1, 0.7, 1.8) })}>A−</button>
-          <button aria-label="Larger transliteration and meaning" onClick={() => set({ transliterationScale: clamp(prefs.transliterationScale + 0.1, 0.7, 1.8) })}>A+</button>
-        </span>
-      </div>
       {reading && (
         <>
           <h2>Page</h2>
@@ -90,17 +114,10 @@ export function Appearance({ close, reading }: { close: () => void; reading: boo
               <button aria-pressed={prefs.look === 'auto'} onClick={() => set({ look: 'auto' })}>As phone</button>
             </span>
           </div>
-          <div className="setrow">
-            <span>Auto-scroll speed</span>
-            <span className="seg">
-              <button aria-label="Slower" onClick={() => set({ autoScrollSpeed: clamp(prefs.autoScrollSpeed - 3, 5, 60) })}>Slower</button>
-              <button aria-label="Faster" onClick={() => set({ autoScrollSpeed: clamp(prefs.autoScrollSpeed + 3, 5, 60) })}>Faster</button>
-            </span>
-          </div>
-          <div className="setrow"><span>Keep the screen awake while reading</span><Switch label="Keep the screen awake" on={prefs.keepAwake} set={value => set({ keepAwake: value })} /></div>
+          <SwitchRow label="Keep the screen awake" on={prefs.keepAwake} set={value => set({ keepAwake: value })} />
         </>
       )}
-      <button className="pbtn" onClick={close}>Done</button>
+
     </Sheet>
   );
 }

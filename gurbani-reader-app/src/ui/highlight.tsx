@@ -57,7 +57,8 @@ export interface Marked {
 }
 
 export function markMatch(query: string, gurmukhi: string, transliteration: string, firstLetters: boolean): Marked {
-  const gWords = gurmukhi.normalize('NFC').split(/\s+/u).filter(Boolean);
+  // Only ordinary spaces part the words: the hard space that holds a word to its ॥ is kept.
+  const gWords = gurmukhi.normalize('NFC').split(/[ \t\n]+/u).filter(Boolean);
   const roman = tidyRoman(transliteration);
   const rWords = roman.split(/\s+/u).filter(Boolean);
   const gLex = gWords.filter(isWord);

@@ -1,9 +1,10 @@
 {
   "name": "shabad-sojhi-app",
-  "version": "0.17.0-beta.4",
+  "version": "0.18.0-preview.8",
   "private": true,
   "type": "module",
   "scripts": {
+    "preview:database": "node scripts/fetch-release-db.mjs .preview/gurbani_reader_v16SQLite.db && node scripts/candidate-v18.mjs .preview/gurbani_reader_v16SQLite.db && npm run native:prepare-assets",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:native": "tsc -b && NATIVE_BUILD=true vite build",

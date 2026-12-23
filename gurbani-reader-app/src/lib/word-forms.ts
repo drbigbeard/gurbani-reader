@@ -11,6 +11,14 @@ export function relatedFormKey(word: string): string {
   return [...form].length > 2 ? form.replace(CASE_ENDING, '') : form;
 }
 
+/** The other spellings of the same word by that rule: ਨਾਮੁ has ਨਾਮ and ਨਾਮਿ. Never the word itself. */
+export function sisterSpellings(word: string): string[] {
+  const form = word.normalize('NFC');
+  const key = relatedFormKey(form);
+  if ([...form].length <= 2 || [...key].length < 2) return [];
+  return [key, key + 'ੁ', key + 'ਿ'].filter(other => other !== form);
+}
+
 /**
  * Builds the look-up from the dictionary's headwords (most used first within a key).
  * Returns, for a word, the headword to show when its exact spelling has no entry.

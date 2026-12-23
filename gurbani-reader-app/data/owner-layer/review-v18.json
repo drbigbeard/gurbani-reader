@@ -1,0 +1,18 @@
+{
+  "base": "1993ec04c5e7020ba36bfdbf68809630c60bc8c644e47f7de11e34da6a3f2457",
+  "fresh": "1993ec04c5e7020ba36bfdbf68809630c60bc8c644e47f7de11e34da6a3f2457",
+  "checked": "2026-12-21T20:26:58.688Z",
+  "identical": true,
+  "signatures": {
+    "inputs": {
+      "tggsp-owner-layer.json": "75958fa7c96154d02223a77a66d88993a1a396bf8570a8867f7528017010421a",
+      "tggsp-approved-baseline.json": "b212d9e0f1d761772d9227b358e16aa0c7dffaa9f7ebdf68d2fca2456606b122",
+      "tggsp-held-back.json": "15d4368e46a2b38c2493e56aa435f80f49289ea758142a8b276bf9a8a223605a"
+    },
+    "style": "72fe221f48a6cabfb5fd0e02661c45a8f115b95adecf5c614608fec611e24887",
+    "display": "1d3f9053021d5f5337634efcb66c28272ad7f6e76733ba7e262160227dc59cfd",
+    "passages": "4c33ce622f9501357fe5e3068b9f05d0e1f65240ed5801553bf26afbf9b6b238",
+    "membership": "15f08aee2d7c88a8894e1fc244e926eb4843041a3c2f893afcaf2c42b9797458",
+    "text": "6aa9739e35bfb0f9f9d9676104ff609d46eaff605ed2a3c6bca592eef9fa417b"
+  }
+}

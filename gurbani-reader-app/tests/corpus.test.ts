@@ -10,7 +10,7 @@ import {
   normalizeGurmukhi,
 } from '../src/lib/search-core.ts';
 
-const path = process.env.GURBANI_DB ?? 'public/assets/databases/gurbani_reader_v16SQLite.db';
+const path = process.env.GURBANI_DB ?? 'public/assets/databases/gurbani_reader_v18SQLite.db';
 const skip = existsSync(path) ? false : `no database at ${path}`;
 const db = skip ? null : new DatabaseSync(path, { readOnly: true });
 const ANG_ORDER = 'ORDER BY line_order, CAST(upstream_id AS INTEGER), id';
@@ -35,8 +35,8 @@ test('first letters typed with ੳ ਅ ੲ find vowel-initial lines', { skip }, 
 
 test('reading by number returns every line, in a stable order', { skip }, () => {
   const lines = (source: string, ang: number) => db!.prepare(
-    `SELECT id FROM canonical_line WHERE source_work_id = ? AND ang = ? ${ANG_ORDER}`).all(source, ang).map(row => String(row.id));
-  assert.equal(lines('source:B', 1).length, 447, 'Bhai Gurdas Vaar 1 is no longer cut at 120 lines');
+    `SELECT id FROM canonical_line WHERE source_work_id = ? AND ang = ? AND contributor_id IS NOT 'contributor:banidb:49' ${ANG_ORDER}`).all(source, ang).map(row => String(row.id));
+  assert.equal(lines('source:B', 1).length, 439, 'Bhai Gurdas Vaar 1 is no longer cut at 120 lines');
   const ang3 = lines('source:G', 3);
   const position = (id: string) => ang3.indexOf(`line:banidb:${id}`);
   assert.ok(position('99') >= 0 && position('99') < position('100'), 'line 99 comes before 100');

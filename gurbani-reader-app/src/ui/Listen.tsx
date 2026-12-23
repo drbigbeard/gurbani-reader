@@ -1,22 +1,33 @@
-// The listening screens, in the Darbar look: listening, getting closer, found, choices,
-// nothing found. One listen; it always ends by itself.
+// The listening screens: listening, getting closer, found, choices, nothing found, and the
+// separate ways a listen can fail. One listen at a time; it always ends by itself, and it
+// stops the moment this screen is no longer the one in front.
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { chosenMeaning, meaningSource } from '../lib/chosen-meaning';
 import { corpusGateway } from '../lib/gateway';
+import { afterRejection, foundContext, listenProblem, settle, wordsForSearch } from '../lib/listen-flow';
 import {
   listenPlatform,
-  matchHeard,
   startListen,
   whereTheSoundGoes,
   type ListenCandidate,
   type ListenHandle,
   type ListenView,
 } from '../lib/listen-session';
+import { openAppSettings } from '../lib/voice-search';
 import { Bars, tidyGurmukhi, Top } from './common';
 import { Icon } from './icons';
 import { useStore } from './store';
+import type { ShabadView } from '../types';
 
 const OPEN_AFTER_MS = 3200;
+
+/** The same attempt, handed back by "Not this Shabad" on the opened Shabad. */
+export interface ListenResume {
+  heard: string;
+  candidates: ListenCandidate[];
+  rejected: string[];
+}
 
 function previewWords(): string[] {
   if (listenPlatform() !== 'web') return [];
@@ -24,94 +35,133 @@ function previewWords(): string[] {
   return match ? [decodeURIComponent(match[1])] : [];
 }
 
-export function Listen({ active }: { active: boolean }) {
-  const { router, rememberHeard } = useStore();
-  const [view, setView] = useState<ListenView>({ phase: 'listening', candidates: [], heard: '', problem: '' });
-  const [rahao, setRahao] = useState<{ gurmukhi: string } | null>(null);
-  const [refused, setRefused] = useState(false);
-  const [edited, setEdited] = useState('');
-  const [searching, setSearching] = useState(false);
+export function Listen({ active, resume }: { active: boolean; resume?: ListenResume }) {
+  const { router, prefs } = useStore();
+  const [view, setView] = useState<ListenView>(() => resume
+    ? { phase: resume.candidates.length ? 'choices' : 'nothing', candidates: resume.candidates, heard: resume.heard, problem: '' }
+    : { phase: 'listening', candidates: [], heard: '', problem: '' });
+  const [rejected, setRejected] = useState<string[]>(resume?.rejected ?? []);
+  // The Shabads on offer, read from the database: for the first line, the Rahao and the meaning.
+  const [units, setUnits] = useState<ReadonlyMap<string, ShabadView>>(new Map());
+  const [held, hold] = useState(false);
   const handle = useRef<ListenHandle | null>(null);
   const alive = useRef(true);
 
   const begin = useCallback(() => {
-    setRefused(false);
-    setRahao(null);
+    hold(false);
     setView({ phase: 'listening', candidates: [], heard: '', problem: '' });
-    const session = startListen(next => { if (alive.current) setView(next); }, previewWords());
+    const session = startListen(next => { if (alive.current && handle.current === session) setView(next); }, previewWords());
     handle.current = session;
     void session.done.then(result => {
+      // An answer from a listen that is no longer the present one is thrown away.
       if (!alive.current || handle.current !== session) return;
       handle.current = null;
       setView(result);
-      setEdited(result.heard);
     });
   }, []);
 
   useEffect(() => {
     alive.current = true;
-    begin();
+    if (!resume) begin();
     return () => { alive.current = false; handle.current?.stop(); };
+    // The attempt handed back is read once, when the screen opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [begin]);
 
-  const open = useCallback((row: ListenCandidate) => {
-    rememberHeard({ textUnitId: row.textUnitId, lineId: row.lineId, gurmukhi: row.gurmukhi, where: row.where, heardText: view.heard });
-    router.replace({ name: 'heard', unitId: row.textUnitId, lineId: row.lineId, heardText: view.heard });
-  }, [rememberHeard, router, view.heard]);
-
-  const best = view.candidates[0];
-  const found = view.phase === 'found' && !refused && Boolean(best);
-
-  // Found on strong evidence: name the Shabad by its rahao line, then open it by itself.
+  // Nothing listens out of sight: another screen in front, or the app left, ends the listen.
+  useEffect(() => { if (!active) handle.current?.stop(); }, [active]);
   useEffect(() => {
-    if (!found || !best) return;
-    let current = true;
-    void corpusGateway.getTextUnit(best.textUnitId).then(unit => {
-      if (!current) return;
-      // The rahao is often a couplet: name the Shabad by its first line.
-      const marked = unit.lines.findIndex(row => /ਰਹਾਉ/u.test(row.gurmukhi));
-      const before = marked > 0 ? unit.lines[marked - 1] : undefined;
-      const line = before && !/[੦-੯]/u.test(before.gurmukhi) ? before : unit.lines[Math.max(0, marked)];
-      setRahao(line ? { gurmukhi: line.gurmukhi } : null);
-    }).catch(() => undefined);
-    const timer = active ? window.setTimeout(() => open(best), OPEN_AFTER_MS) : 0;
-    return () => { current = false; window.clearTimeout(timer); };
-  }, [found, best, open, active]);
-
-  const searchEdited = async () => {
-    if (!edited.trim()) return;
-    setSearching(true);
-    try {
-      const matched = await matchHeard([edited.trim()]);
-      setRefused(true);
-      setView({ phase: matched.candidates.length ? 'choices' : 'nothing', candidates: matched.candidates, heard: edited.trim(), problem: '' });
-    } finally { setSearching(false); }
-  };
+    const leave = () => { if (document.hidden) { hold(true); handle.current?.stop(); } };
+    document.addEventListener('visibilitychange', leave);
+    return () => document.removeEventListener('visibilitychange', leave);
+  }, []);
 
   const listening = view.phase === 'listening' || view.phase === 'closer';
-  const heardBox = !listening && (
-    <div className="heardbox">
-      <label className="lab" htmlFor="heard-words">{view.heard ? 'Words heard. Correct them if you can read Gurmukhi:' : 'No words were heard. You can type some:'}</label>
-      <input id="heard-words" lang="pa-Guru" value={edited} onChange={event => setEdited(event.target.value)} />
-      {edited.trim() !== view.heard && edited.trim() && (
-        <button className="pbtn" disabled={searching} onClick={() => void searchEdited()}>{searching ? 'Searching…' : 'Search these words'}</button>
-      )}
-    </div>
-  );
+  const settled = settle(view, rejected);
+  const offered = settled.candidates;
+  const best = offered[0];
+  const found = !listening && settled.phase === 'found' && Boolean(best);
+
+  const open = useCallback((row: ListenCandidate) => {
+    handle.current?.stop();
+    router.replace({
+      name: 'heard', unitId: row.textUnitId, lineId: row.lineId, heardText: view.heard, liveMatch: true,
+      alternatives: offered.filter(other => other.textUnitId !== row.textUnitId), rejected,
+    });
+  }, [router, view.heard, offered, rejected]);
+
+  // Each Shabad on offer is read once. From it come the small lines on Found (the Shabad's own
+  // first line above, its Rahao beneath, by the shared identity rule), the first line that tells
+  // apart two Shabads holding the same line, and the meaning in the reader's chosen source.
+  const offeredIds = listening ? '' : offered.map(row => row.textUnitId).join('|');
+  useEffect(() => {
+    if (!offeredIds) return;
+    let current = true;
+    for (const id of offeredIds.split('|')) {
+      void corpusGateway.getTextUnit(id).then(unit => {
+        if (current) setUnits(now => (now.has(id) ? now : new Map(now).set(id, unit)));
+      }).catch(() => undefined);
+    }
+    return () => { current = false; };
+  }, [offeredIds]);
+  const sameLine = (left: string, right: string) => tidyGurmukhi(left).replace(/[\s॥੦-੯]+/gu, '') === tidyGurmukhi(right).replace(/[\s॥੦-੯]+/gu, '');
+  const meaningOf = (row: ListenCandidate) => {
+    const unit = units.get(row.textUnitId);
+    const line = unit?.lines.find(item => item.id === row.lineId);
+    if(!line||!unit)return null;
+    const words=chosenMeaning(line,unit.lines,prefs);
+    return words ? <><small className="sourcecue">{meaningSource(line,unit.lines,prefs)} </small><span lang={prefs.translationSource==='tggsp'&&prefs.tggspLanguage==='panjabi'?'pa-Guru':undefined}>{words}</span></> : null;
+  };
+  const bestUnit = best ? units.get(best.textUnitId) : undefined;
+  const shabad = found && best && bestUnit ? foundContext(bestUnit, best.lineId ?? null, sameLine, best.gurmukhi) : null;
+
+  // It opens by itself unless the reader has touched the page, a screen reader has moved to
+  // it, the phone asks for less motion, or the screen is not in front.
+  const still = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const opening = found && active && !held && !still;
+  useEffect(() => {
+    if (!opening || !best) return;
+    const timer = window.setTimeout(() => open(best), OPEN_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [opening, best, open]);
+
+  const refuse = (row: ListenCandidate) => {
+    hold(true);
+    setRejected(afterRejection(row.textUnitId, offered, rejected).rejected);
+  };
+
   // Most likely first. With more than one, words say which is which (no meter).
-  const candidates = (rows: ListenCandidate[], ranked: boolean) => rows.map((row, index) => (
-    <Fragment key={row.textUnitId}>
-      {ranked && index === 0 && <p className="grouphead">Most likely</p>}
-      {ranked && index === 1 && <p className="grouphead">{rows.length > 2 ? 'Other possibilities' : 'Other possibility'}</p>}
-      <button className="cand" onClick={() => { handle.current?.stop(); open(row); }}>
-        <span className="g" lang="pa-Guru">{tidyGurmukhi(row.gurmukhi)}</span>
-        {row.english && <span className="en">{row.english}</span>}
-        <span className="meta">{row.where}</span>
-      </button>
-    </Fragment>
-  ));
+  // Where the same line stands in more than one of them, no one is likelier than another: each is
+  // shown with its Shabad's own first line, so the reader can tell which is being sung.
+  const twin = (row: ListenCandidate, rows: ListenCandidate[]) => rows.some(other => other !== row && sameLine(other.gurmukhi, row.gurmukhi));
+  const firstOf = (row: ListenCandidate) => {
+    const unit = units.get(row.textUnitId);
+    return unit ? foundContext(unit, row.lineId ?? null, sameLine, row.gurmukhi).first : '';
+  };
+  const candidates = (rows: ListenCandidate[], rankedWanted: boolean) => {
+    const ranked = rankedWanted && !twin(rows[0], rows);
+    return rows.map((row, index) => {
+      const english = meaningOf(row);
+      const first = twin(row, rows) ? firstOf(row) : '';
+      return (
+        <Fragment key={row.textUnitId}>
+          {ranked && index === 0 && <p className="grouphead">Most likely</p>}
+          {ranked && index === 1 && <p className="grouphead">{rows.length > 2 ? 'Other possibilities' : 'Other possibility'}</p>}
+          <button className="cand" onClick={() => open(row)}>
+            {first && <span className="g first" lang="pa-Guru">{tidyGurmukhi(first)}</span>}
+            <span className="g" lang="pa-Guru">{tidyGurmukhi(row.gurmukhi)}</span>
+            {english && <span className="en">{english}</span>}
+            <span className="meta">{row.where}</span>
+          </button>
+        </Fragment>
+      );
+    });
+  };
   const again = <button className="pbtn main" onClick={begin}><Icon name="mic" />Listen again</button>;
-  const type = <button className="pbtn" onClick={() => router.replace({ name: 'search' })}><Icon name="search" />Type a few words you can hear</button>;
+  const words = wordsForSearch(view.heard);
+  const type = <button className="pbtn" onClick={() => router.replace({ name: 'search', q: words.q })}><Icon name="search" />Type the words</button>;
+  const problem = settled.phase === 'problem' ? listenProblem(view.problemCode ?? '', view.problem) : null;
+  const pause = () => hold(true);
 
   return (
     <>
@@ -133,7 +183,7 @@ export function Listen({ active }: { active: boolean }) {
         {view.phase === 'closer' && (
           <div className="page">
             <p className="big">It may be one of these</p>
-            {candidates(view.candidates, view.candidates.length > 1)}
+            {candidates(offered, false)}
             <div className="grow" />
             <Bars count={9} short />
             <p className="muted small">Still listening. Tap a line to open its Shabad.</p>
@@ -141,56 +191,56 @@ export function Listen({ active }: { active: boolean }) {
           </div>
         )}
         {found && best && (
-          <div className="page">
-            <p className="lab">Found</p>
-            <div className="dline cur"><p className="g" lang="pa-Guru">{tidyGurmukhi(rahao?.gurmukhi ?? best.gurmukhi)}</p></div>
+          <div className="page found" onPointerDown={pause} onKeyDown={pause} onFocus={pause} onWheel={pause}>
             <p className="lab">{best.where}</p>
-            <p className="lab" style={{ marginTop: 8 }}>The line heard</p>
-            <button className="cand" onClick={() => open(best)}>
-              <span className="g" lang="pa-Guru">{tidyGurmukhi(best.gurmukhi)}</span>
-              {best.english && <span className="en">{best.english}</span>}
-            </button>
+            {shabad?.first && <p className="g ctx" lang="pa-Guru">{tidyGurmukhi(shabad.first)}</p>}
+            <button className="dline cur" onClick={() => open(best)}><span className="g" lang="pa-Guru">{tidyGurmukhi(best.gurmukhi)}</span></button>
+            {meaningOf(best) && <p>{meaningOf(best)}</p>}
+            {shabad?.rahao && <p className="g ctx" lang="pa-Guru">{tidyGurmukhi(shabad.rahao)}</p>}
             <div className="grow" />
-            <button className="pbtn main" onClick={() => open(best)}>Open the Shabad</button>
-            <button className="pbtn" onClick={() => setRefused(true)}>Not this Shabad</button>
+            {/* Kept at the foot of the screen however long the lines above are, so it can be reached before the Shabad opens. */}
+            <div className="foundfoot">
+              {opening
+                ? <p className="opening" role="status">Opening the Shabad…</p>
+                : <button className="pbtn main" onClick={() => open(best)}>Open the Shabad</button>}
+              <button className="pbtn" onClick={() => refuse(best)}>Not this Shabad</button>
+            </div>
           </div>
         )}
-        {(view.phase === 'choices' || (view.phase === 'found' && refused)) && (
+        {!listening && settled.phase === 'choices' && (
           <div className="page">
-            <p className="big">{view.candidates.length > 1 ? 'It may be one of these' : 'It may be this'}</p>
-            {candidates(view.candidates, view.candidates.length > 1)}
+            <p className="big">{!offered.length ? 'Try another line' : offered.length > 1 ? 'It may be one of these' : 'It may be this'}</p>
+            {candidates(offered, offered.length > 1)}
             <div className="grow" />
-            {heardBox}
             {again}
             {type}
           </div>
         )}
-        {view.phase === 'nothing' && (
+        {!listening && settled.phase === 'nothing' && (
           <div className="page">
             <div className="grow" />
             <p className="big">Not found yet</p>
-            <p className="muted">Shabad Sojhi listened and could not place this. It has stopped listening.</p>
+            {words.q
+              ? <p className="muted" lang={words.gurmukhi ? 'pa-Guru' : undefined}>{words.q}</p>
+              : <p className="muted">Shabad Sojhi listened and could not place this. It has stopped listening.</p>}
             <div className="helpcard">
               <p className="lab">What helps</p>
-              <p>Wait until the singing begins; music alone cannot be matched.</p>
+              <p>Wait until the singing begins.</p>
               <p>Move nearer to the sound, or away from people talking.</p>
-              <p>Katha and announcements are not Gurbani, so nothing will match.</p>
+              <p>Try again when a line is repeated.</p>
             </div>
             <div className="grow" />
-            {heardBox}
             {again}
             {type}
           </div>
         )}
-        {view.phase === 'problem' && (
+        {!listening && problem && (
           <div className="page">
+            <p className="big">{problem.title}</p>
+            {problem.text && <p className="muted">{problem.text}</p>}
             <div className="grow" />
-            <p className="big">Listening could not start</p>
-            <p className="muted">{view.problem}</p>
-            <p className="muted small">If the phone asked to use the microphone and was refused, allow it in the phone's settings for Shabad Sojhi and try again.</p>
-            <div className="grow" />
-            {heardBox}
-            {again}
+            {problem.action === 'settings' && <button className="pbtn main" onClick={() => void openAppSettings()}>Open the phone’s settings</button>}
+            {problem.action === 'settings' ? <button className="pbtn" onClick={begin}><Icon name="mic" />Listen again</button> : again}
             {type}
           </div>
         )}

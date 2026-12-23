@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Shabad Sojhi</string>
-    <string name="title_activity_main">Shabad Sojhi</string>
-    <string name="package_name">app.gurbani.reader.local</string>
-    <string name="custom_url_scheme">app.gurbani.reader.local</string>
+    <string name="app_name">Sojhi Preview</string>
+    <string name="title_activity_main">Sojhi Preview</string>
+    <string name="package_name">app.gurbani.reader.local.preview</string>
+    <string name="custom_url_scheme">app.gurbani.reader.local.preview</string>
 </resources>

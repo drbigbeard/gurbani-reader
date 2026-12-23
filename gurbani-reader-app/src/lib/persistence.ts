@@ -57,6 +57,10 @@ export type HomeModule =
   "search" | "banis" | "ang" | "dictionary" | "recent" | "explore";
 
 export interface PersonalData {
+  places?: Record<string, ReadingPlace>;
+  noteOrigins?: Record<string, Pick<ReadingPlace,'kind'|'id'|'subtitle'>>;
+  bookmarkOrigins?: Record<string, Pick<ReadingPlace,'kind'|'id'|'subtitle'>>;
+  origins?: Record<string, Pick<ReadingPlace,'kind'|'id'|'subtitle'>>;
   bookmarks: string[];
   notes: Record<string, string>;
   savedTerms: string[];
@@ -245,45 +249,60 @@ export const defaultPersonalData: PersonalData = {
   place: null,
 };
 
-export function usePersistentState<T>(
-  key: string,
-  initial: T,
-): [T, (next: T | ((current: T) => T)) => void] {
-  const [value, setValue] = useState<T>(() => readValue(key, initial));
-  const [nativeReady, setNativeReady] = useState(!personalStoreSupported());
-
+export function usePersistentState<T>(key: string, initial: T) {
+  const native = personalStoreSupported();
+  const [value, setValue] = useState<T>(() => readValue(key,initial));
+  const [status, setStatus] = useState<'loading'|'ready'|'blocked'|'saving'|'failed'>(native?'loading':'ready');
+  const [attempt, retry] = useState(0);
+  const [loaded, setLoaded] = useState(!native);
+  const journal = key + ':pending';
   useEffect(() => {
-    if (!personalStoreSupported()) return;
-    let active = true;
-    void readPersonalState<T>(key)
-      .then((stored) => {
-        if (!active) return;
-        if (stored) setValue((current) => mergeValue(current, stored));
-        else void writePersonalState(key, readValue(key, initial));
-        setNativeReady(true);
-      })
-      .catch(() => setNativeReady(true));
-    return () => {
-      active = false;
+    if (!native || loaded) return;
+    let live = true;
+    setStatus('loading');
+    void readPersonalState<T>(key).then(stored => {
+      if (!live) return;
+      const pending = localStorage.getItem(journal);
+      let next = stored ? mergeValue(initial, stored) : readValue(key,initial);
+      if (pending) {
+        const draft = JSON.parse(pending);
+        if (draft && typeof draft === 'object' && !Array.isArray(draft) && pending !== JSON.stringify(stored)) {
+          const recover = window.confirm('A previous save was interrupted. Recover the pending '+(key.includes('personal')?'notes and history':'reading preferences')+'? Cancel keeps the last database copy. A recovery copy will be retained.');
+          localStorage.setItem(key+':recovery:'+Date.now(), recover ? JSON.stringify(next) : pending);
+          if (recover) next = mergeValue(initial,draft);
+        }
+      }
+      setValue(next);
+      setLoaded(true);
+    }).catch(()=>{if(live)setStatus('blocked')});
+    return ()=>{live=false};
+  },[key,native,initial,loaded,journal,attempt]);
+
+  useEffect(()=>{
+    if (!loaded) return;
+    let live=true;
+    const text=JSON.stringify(value);
+    setStatus('saving');
+    const persist=async()=>{
+      if(native){
+        // Leave the newest outstanding revision recoverable across a crash.
+        try { localStorage.setItem(journal,text); }
+        catch {
+          // Never discard a previous uncommitted save just because the mirror is full.
+          if(localStorage.getItem(journal)!==null)throw new Error('Pending save could not be updated');
+        }
+        await writePersonalState(key,value);
+        if(!live)return;
+        if(localStorage.getItem(journal)===text)localStorage.removeItem(journal);
+      }
+      localStorage.setItem(key,text);
+      if(localStorage.getItem(key)!==text)throw new Error('Save verification failed');
+      if(live)setStatus('ready');
     };
-  }, [initial, key]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      /* The application remains usable when private storage is unavailable. */
-    }
-    if (nativeReady) void writePersonalState(key, value);
-  }, [key, nativeReady, value]);
-
-  const update = useCallback((next: T | ((current: T) => T)) => {
-    setValue((current) =>
-      typeof next === "function" ? (next as (current: T) => T)(current) : next,
-    );
-  }, []);
-
-  return [value, update];
+    void persist().catch(()=>{if(live)setStatus('failed')});
+    return ()=>{live=false};
+  },[value,loaded,attempt,key,journal,native]);
+  return [value,setValue,status,()=>retry(n=>n+1)] as const;
 }
 
 function mergeValue<T>(fallback: T, stored: T): T {

@@ -97,6 +97,8 @@ export interface ProviderLayer {
   content: string;
   attributionLabel: string;
   mappingStatus: string;
+  /** Commentary and poetical dimension: the first line of the Shabad this passage is about, from the Project's own sections. */
+  anchorLineId?: string;
 }
 
 export interface TextUnitSummary {
@@ -112,6 +114,13 @@ export interface TextUnitSummary {
   transliteration: string;
   raag: string;
   tggspAvailable?: boolean;
+  /** The first ordinary line of Gurbani; null when the unit holds only headings. */
+  openingLineId?: string | null;
+  /** True when `preview` is a heading shown for want of an opening line (never a title of record). */
+  previewIsHeading?: boolean;
+  /** The first Rahao verse: its line ids and their text, in order. Empty when there is none. */
+  rahaoLineIds?: string[];
+  rahao?: string[];
 }
 
 export interface ShabadView extends TextUnitSummary {
@@ -137,6 +146,10 @@ export interface CorpusSearchResult {
   matchKind: "text" | "phonetic" | "first-letters" | "analysis" | "theme";
   providerContentTypes?: string[];
   searchScore?: number;
+  /** 0 the exact line, 1 a Rahao or opening line, 2 a line of a Nitnem Bani, 3 any other. */
+  matchTier?: number;
+  /** Other places where the very same words occur, in rank order. */
+  places?: Array<{ gurmukhi: string; lineId: string; textUnitId: string; sourceWorkId: string; ang: number; contributorName: string }>;
 }
 
 export interface CorpusSearchResponse {
@@ -144,6 +157,16 @@ export interface CorpusSearchResponse {
   mode: "gurmukhi" | "latin" | "english" | "first-letters" | "theme";
   results: CorpusSearchResult[];
   candidateForms: SearchCandidate[];
+  /** Gurbani results found in all, before the list was shortened to the number asked for. */
+  total?: number;
+  /** True when the database query itself reached its ceiling, so `total` is a lower bound. */
+  cutOff?: boolean;
+  englishTotal?: number;
+  /** English meaning leads the list: the typing is plainly English. */
+  englishFirst?: boolean;
+  /** Only short words were typed and English holds them; searched when asked for. */
+  englishHeld?: boolean;
+  englishWords?: string[];
 }
 
 export interface ConcordancePage {
@@ -200,6 +223,8 @@ export interface BaniSummary {
 }
 
 export interface BaniLine {
+  /** Set on a row shown here from another Bani (the ending of Chaupai Sahib): where it is stored. */
+  sharedFrom?: { token: string; order: number };
   id: string;
   sourceWorkId: string;
   textUnitId: string;
@@ -225,6 +250,8 @@ export interface BaniSection {
 }
 export interface BaniView extends BaniSummary {
   lines: BaniLine[];
+  /** Rows not shown (an added Mangal, a name line): the id of each, and the row a bookmark on it moves to. */
+  moved?: Record<string, string>;
   introduction?: string;
   sections?: BaniSection[];
   collectionType?: "bani" | "composition" | "ceremonial";
@@ -346,6 +373,7 @@ export interface WordLine {
   english: string;
 }
 export interface WordMeaning {
+  alternatives?: WordMeaning[];
   headword: string;
   transliteration: string;
   meaningEn: string;

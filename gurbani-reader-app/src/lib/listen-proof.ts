@@ -271,7 +271,7 @@ function androidLines(summary: AndroidSummary): string[] {
     lines.push(`Gaps while it restarted: ${summary.gapsMs.map(seconds).join(', ')}.`);
   if (summary.silenced) lines.push(summary.silenced === 'none'
     ? 'The phone would not let its own sounds be silenced for this listen.'
-    : `Phone sounds silenced while listening, then put back: ${summary.silenced}.`);
+    : `Muted during listening (check restoration on the phone): ${summary.silenced}.`);
   if (summary.recogniser) lines.push(`Recogniser on this phone: ${summary.recogniser}`);
   lines.push('', 'What was heard, and when:');
   if (!summary.stretches.length) lines.push('  The recogniser never started listening.');

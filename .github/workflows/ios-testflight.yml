@@ -71,10 +71,16 @@ jobs:
           done
 
       - run: npm ci
-      - name: Install the approved reading database (pinned, checksummed)
-        run: npm run corpus:install-release
-      - run: npm test
-      - run: npm run audit:rc
+      - name: Install reading database v18 (pinned, checksummed)
+        run: |
+          mkdir -p public/assets/databases
+          curl -fL --retry 3 -o "$RUNNER_TEMP/v18.db.gz" \
+            https://github.com/drbigbeard/gurbani-reader/releases/download/corpus-v18-preview-2026-12/gurbani_reader_v18SQLite.db.gz
+          gunzip -c "$RUNNER_TEMP/v18.db.gz" > public/assets/databases/gurbani_reader_v18SQLite.db
+          echo "df75e8b24d0da781d99d40ac1fff0b7eff19cb77f69a0e18d15719d9273d3d52  public/assets/databases/gurbani_reader_v18SQLite.db" | shasum -a 256 -c -
+      - name: Run the tests against database v18
+        run: GURBANI_DB="$PWD/public/assets/databases/gurbani_reader_v18SQLite.db" npm test
+      - run: npm run check
       - run: npm run ios:prepare
       - run: npm run ios:audit
 

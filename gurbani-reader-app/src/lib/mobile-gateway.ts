@@ -1,5 +1,29 @@
 import { Capacitor } from "@capacitor/core";
+import { phoneSqlite } from "./phone-sqlite";
 import { relatedHeadwords } from "./word-forms";
+import { contributorLabel, identifyUnits, lineKind, type IdentityRow, type UnitIdentity } from "./shabad-identity";
+import identityIndex from "./shabad-identity-index.json" with { type: "json" };
+import {
+  AFTER_SAVAIYE_STORED, CHAUPAI_ENDING, COMBINED_KAL_ID, COMBINED_KAL_NAME, KAL_CONTRIBUTORS, SAVAIYE_BHATTS, SAVAIYE_MUKHBAK, SAVAIYE_RANGES, SAVAIYE_STORED,
+  baniRowId, chaupaiEndingHolds, hiddenBaniRows, type BaniRowLink,
+} from "./presentation";
+
+// Reading positions of opening lines, Rahao verses and title lines, made from this database by
+// the shared identity rule (scripts/identity-review.mjs --write-index). Search ranks by these.
+const OPENING_POS = new Set<number>(identityIndex.opening);
+const RAHAO_POS = new Set<number>(identityIndex.rahao);
+const TITLE_POS = new Set<number>(identityIndex.title);
+const NITNEM_SQL = `EXISTS(SELECT 1 FROM bani_line_crosswalk x JOIN bani_collection b ON b.id=x.bani_id WHERE x.canonical_line_id=l.id
+  AND b.token IN ('japji','jaap','tav-prasad-savaiye','benti-chaupai','anand','rehras','kirtan-sohila'))`;
+/** 1 a Rahao or opening line, 2 a line of a Nitnem Bani, 3 any other line. (0 is an exact line.) */
+const lineTier = (row: DatabaseRow) => {
+  const pos = numberValue(row.pos);
+  return OPENING_POS.has(pos) || RAHAO_POS.has(pos) ? 1 : numberValue(row.nitnem) ? 2 : 3;
+};
+const INITIAL_ROWS = 6000;
+const DOTTED: Array<[string, string]> = [["ਖ਼", "ਖ"], ["ਗ਼", "ਗ"], ["ਜ਼", "ਜ"], ["ਫ਼", "ਫ"], ["ਸ਼", "ਸ"], ["ਲ਼", "ਲ"], ["਼", ""]];
+const plainLetters = (text: string) => DOTTED.reduce((value, [dotted, plain]) => value.replaceAll(dotted, plain), text.normalize("NFC"));
+const PLAIN_INITIALS_SQL = DOTTED.reduce((sql, [dotted, plain]) => `replace(${sql},'${dotted}','${plain}')`, "idx.initials_gurmukhi");
 import { wordScopeSql } from "./word-scope";
 export { wordScopeSql };
 import { composeBaniLines, sameComposition, type BaniMember } from "./bani-english";
@@ -77,6 +101,14 @@ const BHAI_GURDAS_CONTRIBUTORS = [
   "contributor:banidb:49",
 ];
 const COMBINED_BHAI_GURDAS_ID = "contributor:combined:bhai-gurdas";
+/** Records shown as one row. The database keeps each record; only the listing joins them. */
+const COMBINED: Record<string, { ids: string[]; name: string }> = {
+  [COMBINED_BHAI_GURDAS_ID]: { ids: BHAI_GURDAS_CONTRIBUTORS, name: "Bhai Gurdas Ji" },
+  [COMBINED_KAL_ID]: { ids: KAL_CONTRIBUTORS, name: COMBINED_KAL_NAME },
+};
+const membersOf = (id: string) => COMBINED[id]?.ids ?? [id];
+/** The number at the end of a main-text line id ("line:banidb:58957"). */
+const LINE_NUMBER_SQL = (column: string) => `CAST(substr(${column}, 13) AS INTEGER)`;
 
 /** Fewer lines than this means the reading database did not install; Guru Granth Sahib alone has over 60,000. */
 const MINIMUM_CORPUS_LINES = 50_000;
@@ -84,7 +116,7 @@ const MINIMUM_CORPUS_LINES = 50_000;
 type OwnerLine = { english: string; label: string; coveredBy?: string };
 
 export class MobileCorpusGateway {
-  private readonly sqlite = new SQLiteConnection(CapacitorSQLite);
+  private readonly sqlite = phoneSqlite;
   private connection: Promise<SQLiteDBConnection> | null = null;
 
   static supported(): boolean {
@@ -172,18 +204,96 @@ export class MobileCorpusGateway {
     return found === null || found === undefined ? null : numberValue(found);
   }
 
+  /**
+   * The one rule for how a unit (a Shabad, a Pauri) is identified: its first ordinary line of
+   * Gurbani, its Rahao verse, its contributors in order of appearance and the Angs it covers.
+   * Every list and screen takes these from here.
+   */
+  async unitIdentities(unitIds: string[]): Promise<Map<string, UnitIdentity>> {
+    const wanted = [...new Set(unitIds.filter(Boolean))];
+    const found = new Map<string, UnitIdentity>();
+    const db = await this.db();
+    for (let at = 0; at < wanted.length; at += 200) {
+      const batch = wanted.slice(at, at + 200);
+      const result = await db.query(
+        `SELECT l.id, l.text_unit_id AS unitId, d.work, l.ang, l.gurmukhi, COALESCE(l.transliteration,'') AS transliteration,
+          d.role AS provisional, COALESCE(t.content,'') AS gloss, COALESCE(l.contributor_id,'') AS contributorId,
+          COALESCE(c.preferred_name,'') AS contributorName
+        FROM canonical_line l JOIN display_line d ON d.id=l.id LEFT JOIN contributor c ON c.id=l.contributor_id
+        LEFT JOIN line_translation t ON t.canonical_line_id=l.id AND t.provider='banidb' AND t.language='en'
+        WHERE l.text_unit_id IN (${batch.map(() => "?").join(",")}) ORDER BY d.pos`,
+        batch,
+      );
+      const rows = (result.values ?? []) as unknown as IdentityRow[];
+      const text = new Map(rows.map((row) => [row.id, row]));
+      for (const [id, identity] of identifyUnits(rows)) {
+        this.identityText.set(id, {
+          opening: text.get(identity.openingLineId ?? identity.fallbackLineId ?? ""),
+          rahao: identity.rahao[0]?.lineIds.map((lineId) => text.get(lineId)?.gurmukhi ?? "") ?? [],
+        });
+        found.set(id, identity);
+      }
+    }
+    return found;
+  }
+  private readonly identityText = new Map<string, { opening?: IdentityRow; rahao: string[] }>();
+
+  /** Names each unit by its opening line and gives its contributors in order of appearance. */
+  private async named<T extends TextUnitSummary>(units: T[]): Promise<T[]> {
+    const identities = await this.unitIdentities(units.map((unit) => unit.id));
+    return units.map((unit) => {
+      const identity = identities.get(unit.id);
+      const text = this.identityText.get(unit.id);
+      if (!identity || !text?.opening) return unit;
+      return {
+        ...unit,
+        preview: text.opening.gurmukhi,
+        transliteration: text.opening.transliteration ?? "",
+        openingLineId: identity.openingLineId,
+        previewIsHeading: !identity.openingLineId,
+        rahaoLineIds: identity.rahao[0]?.lineIds ?? [],
+        rahao: text.rahao,
+        contributorName: contributorLabel(identity) || unit.contributorName,
+        contributorId: identity.contributors[0]?.id ?? unit.contributorId,
+        firstAng: identity.firstAng,
+        lastAng: identity.lastAng,
+      };
+    });
+  }
+
+  private locked: Promise<string> | null = null;
+  private lockedHash(): Promise<string> {
+    return (this.locked ??= this.db().then((db) => db.query("SELECT locked_hash AS hash FROM refresh_receipt WHERE id=1")).then((result) => String(first(result.values).hash ?? "")));
+  }
+
+  async adjacent(id:string,step:number){
+    const db=await this.db();
+    const row=await db.query(`SELECT b.unit_id AS unit FROM display_unit a JOIN display_unit b ON a.work=b.work
+      WHERE a.unit_id=? AND b.pos ${step<0?'<':'>'} a.pos ORDER BY b.pos ${step<0?'DESC':'ASC'} LIMIT 1`,[id]);
+    return row.values?.[0]?.unit ? String(row.values[0].unit):null;
+  }
+
+  async separateVaar(){
+    const db=await this.db();
+    const units=await db.query("SELECT unit_id AS unit FROM display_unit WHERE work='contributor:banidb:49' ORDER BY pos");
+    const lines:CanonicalLine[]=[];
+    for(const u of units.values??[])lines.push(...(await this.getTextUnit(String(u.unit))).lines);
+    return lines;
+  }
+
   async getLines(ang = 1, sourceWorkId = "source:G"): Promise<CanonicalLine[]> {
     const db = await this.db();
     const result = await db.query(
-      `SELECT id, source_work_id AS sourceWorkId, text_unit_id AS textUnitId,
+      `SELECT id,(SELECT role FROM display_line d WHERE d.id=canonical_line.id) AS displayRole,(SELECT work FROM display_line d WHERE d.id=canonical_line.id) AS roleWork,
+              COALESCE((SELECT content FROM line_translation x WHERE x.canonical_line_id=canonical_line.id AND x.provider='banidb' AND x.language='en'),'') AS roleGloss, source_work_id AS sourceWorkId, text_unit_id AS textUnitId,
               line_order AS 'order', ang, gurmukhi, COALESCE(transliteration, '') AS transliteration,
               COALESCE(contributor_id, '') AS contributorId,
               COALESCE((SELECT preferred_name FROM contributor c WHERE c.id = canonical_line.contributor_id), '') AS contributorName
-       FROM canonical_line WHERE source_work_id = ? AND ang = ?
+       FROM canonical_line WHERE source_work_id = ? AND ang = ? AND contributor_id IS NOT 'contributor:banidb:49'
        ORDER BY line_order, CAST(upstream_id AS INTEGER), id`,
       [sourceWorkId, ang],
     );
-    const rows = (result.values ?? []) as unknown as CanonicalLine[];
+    const rows = shownRoles((result.values ?? []) as DatabaseRow[]) as unknown as CanonicalLine[];
     if (!rows.length) return rows;
     const units = [...new Set(rows.map((row) => row.textUnitId))];
     const placeholders = units.map(() => "?").join(",");
@@ -223,7 +333,8 @@ export class MobileCorpusGateway {
         [textUnitId],
       ),
       db.query(
-        `SELECT l.id, l.source_work_id AS sourceWorkId, l.text_unit_id AS textUnitId,
+        `SELECT l.id,COALESCE(l.raag,'') AS raag,(SELECT role FROM display_line d WHERE d.id=l.id) AS displayRole,(SELECT work FROM display_line d WHERE d.id=l.id) AS roleWork,
+          COALESCE((SELECT content FROM line_translation x WHERE x.canonical_line_id=l.id AND x.provider='banidb' AND x.language='en'),'') AS roleGloss, l.source_work_id AS sourceWorkId, l.text_unit_id AS textUnitId,
           l.line_order AS 'order', l.ang, l.gurmukhi, COALESCE(l.transliteration, '') AS transliteration,
           COALESCE(l.contributor_id, '') AS contributorId, COALESCE(c.preferred_name, '') AS contributorName
         FROM canonical_line l LEFT JOIN contributor c ON c.id = l.contributor_id
@@ -241,22 +352,43 @@ export class MobileCorpusGateway {
     const unit = first(unitResult.values);
     if (!unit.id) throw new Error(`Text unit not found: ${textUnitId}`);
     const unitLines = await this.enrichTggsp(
-      (lineResult.values ?? []) as unknown as CanonicalLine[],
+      shownRoles((lineResult.values ?? []) as DatabaseRow[]) as unknown as CanonicalLine[],
     );
+    const [named] = await this.named([textUnitSummary({ ...unit, preview: "", transliteration: "" })]);
+    // The Project files each commentary and poetical passage under one of its own sections.
+    // The same section numbers stand on its line-by-line alignment, which is tied to lines of
+    // this Shabad: so the first line a passage is about is read from stored links, not guessed.
+    const layers = (layerResult.values ?? []) as unknown as ProviderLayer[];
+    if (layers.some((layer) => /^(commentary|poetical_dimension)_/u.test(layer.contentType))) {
+      const members = await db.query(
+        `SELECT a.collection_code AS code, a.section_id AS sectionId, a.subsection_id AS subsectionId,
+                m.canonical_line_id AS lineId
+         FROM tggsp_line_alignment a JOIN tggsp_line_member m ON m.alignment_id = a.id
+         WHERE a.text_unit_id = ?`,
+        [textUnitId],
+      );
+      const position = new Map(unitLines.map((line, index) => [line.id, index]));
+      const firstLine = new Map<string, string>();
+      for (const row of (members.values ?? []) as DatabaseRow[]) {
+        const key = `tggsp:${String(row.code)}:${String(row.sectionId)}:${String(row.subsectionId)}`;
+        const lineId = String(row.lineId);
+        const at = position.get(lineId);
+        if (at === undefined) continue;
+        const held = firstLine.get(key);
+        if (held === undefined || at < (position.get(held) ?? Infinity)) firstLine.set(key, lineId);
+      }
+      for (const layer of layers) {
+        const anchor = firstLine.get(layer.id.split(":").slice(0, 4).join(":"));
+        if (anchor && /^(commentary|poetical_dimension)_/u.test(layer.contentType)) layer.anchorLineId = anchor;
+      }
+    }
     return {
-      id: String(unit.id),
-      sourceWorkId: String(unit.sourceWorkId),
-      title: String(unit.title),
-      contributorId: String(unit.contributorId),
-      contributorName: String(unit.contributorName),
-      firstAng: numberValue(unit.firstAng),
-      lastAng: numberValue(unit.lastAng),
+      ...named,
       lineCount: numberValue(unit.lineCount),
-      preview: unitLines[0]?.gurmukhi ?? "",
-      transliteration: unitLines[0]?.transliteration ?? "",
-      raag: String(unit.raag),
+      preview: named.preview || unitLines[0]?.gurmukhi || "",
+      transliteration: named.transliteration || unitLines[0]?.transliteration || "",
       lines: unitLines,
-      providerLayers: (layerResult.values ?? []) as unknown as ProviderLayer[],
+      providerLayers: layers,
     };
   }
 
@@ -267,28 +399,23 @@ export class MobileCorpusGateway {
     offset = 0,
   ): Promise<TextUnitSummary[]> {
     const db = await this.db();
-    const contributorClause =
-      contributorId === COMBINED_BHAI_GURDAS_ID
-        ? `l.contributor_id IN (${BHAI_GURDAS_CONTRIBUTORS.map(() => "?").join(",")})`
-        : "l.contributor_id = ?";
-    const contributorParams =
-      contributorId === COMBINED_BHAI_GURDAS_ID
-        ? BHAI_GURDAS_CONTRIBUTORS
-        : [contributorId];
+    const contributorParams = membersOf(contributorId);
+    const contributorClause = `l.contributor_id IN (${contributorParams.map(() => "?").join(",")})`;
     const result = await db.query(
       `SELECT u.id, u.source_work_id AS sourceWorkId,
         COALESCE(u.title, 'Shabad') AS title, ? AS contributorId,
-        ${contributorId === COMBINED_BHAI_GURDAS_ID ? "'Bhai Gurdas Ji'" : "COALESCE(c.preferred_name, 'Unknown contributor')"} AS contributorName,
+        ${COMBINED[contributorId] ? "?" : "COALESCE(c.preferred_name, 'Unknown contributor')"} AS contributorName,
         MIN(l.ang) AS firstAng, MAX(l.ang) AS lastAng, COUNT(l.id) AS lineCount,
         COALESCE(MIN(l.raag), 'Unclassified') AS raag,
-        COALESCE((SELECT x.gurmukhi FROM canonical_line x WHERE x.text_unit_id = u.id ORDER BY x.ang, x.line_order LIMIT 1), '') AS preview,
+        COALESCE((SELECT title FROM display_unit WHERE unit_id=u.id), '') AS preview,
         COALESCE((SELECT x.transliteration FROM canonical_line x WHERE x.text_unit_id = u.id ORDER BY x.ang, x.line_order LIMIT 1), '') AS transliteration
       FROM text_unit u JOIN canonical_line l ON l.text_unit_id = u.id
       LEFT JOIN contributor c ON c.id = ?
       WHERE u.source_work_id = ? AND ${contributorClause}
-      GROUP BY u.id ORDER BY firstAng, u.unit_order LIMIT ? OFFSET ?`,
+      GROUP BY u.id ORDER BY (SELECT pos FROM display_unit WHERE unit_id=u.id), u.unit_order LIMIT ? OFFSET ?`,
       [
         contributorId,
+        ...(COMBINED[contributorId] ? [COMBINED[contributorId].name] : []),
         contributorId,
         sourceWorkId,
         ...contributorParams,
@@ -296,7 +423,7 @@ export class MobileCorpusGateway {
         offset,
       ],
     );
-    return (result.values ?? []).map(textUnitSummary);
+    return this.named((result.values ?? []).map(textUnitSummary));
   }
 
   async searchCorpus(
@@ -304,12 +431,13 @@ export class MobileCorpusGateway {
     filters: SearchFilters = defaultSearchFilters(),
     limit = 60,
     mode: SearchMode = "auto",
-    options: { heard?: boolean } = {},
+    options: { heard?: boolean; english?: boolean } = {},
   ): Promise<CorpusSearchResponse> {
     const db = await this.db();
     const heard = Boolean(options.heard);
+    if (!heard && identityIndex.database !== (await this.lockedHash())) throw new Error("The search index does not belong to this reading database");
     filters = normalizeSearchFilters(filters);
-    const trimmed = query.trim();
+    const trimmed = heard ? query.trim() : query.trim().replace(/^(?:ik|ek)\s*o[a]?nka+a?r/iu,'ikonkar').replace(/satnam/giu,'sat naam').replace(/sodar/giu,'so dar').replace(/phir/giu,'fir');
     if (!trimmed)
       return filters.tggspCoverages.length || filters.providerContentTypes.length
         ? this.tggspAvailableSearch(filters, limit)
@@ -325,10 +453,11 @@ export class MobileCorpusGateway {
         l.source_work_id AS sourceWorkId, l.ang, l.line_order AS lineOrder, l.gurmukhi,
         COALESCE(l.transliteration, '') AS transliteration,
         COALESCE(c.preferred_name, '') AS contributorName, COALESCE(u.title, 'Shabad') AS title,
+        (SELECT pos FROM display_line d WHERE d.id=l.id) AS pos, ${NITNEM_SQL} AS nitnem,
         COALESCE((SELECT group_concat(DISTINCT pc.content_type) FROM provider_content pc WHERE pc.text_unit_id = l.text_unit_id), '') AS providerTypes
       FROM canonical_line l JOIN text_unit u ON u.id = l.text_unit_id
       LEFT JOIN contributor c ON c.id = l.contributor_id
-      WHERE l.id IN (SELECT line_id FROM line_search_fts WHERE line_search_fts MATCH ? ORDER BY rank LIMIT 1800)
+      WHERE l.id NOT IN (SELECT id FROM display_line WHERE role='editorial') AND l.id IN (SELECT line_id FROM line_search_fts WHERE line_search_fts MATCH ? ORDER BY rank LIMIT 1800)
         ${facets.clause}
       ORDER BY CASE l.source_work_id WHEN 'source:G' THEN 0 ELSE 1 END, l.ang, l.line_order LIMIT 1800`,
         [ftsQuery, ...facets.params],
@@ -357,6 +486,8 @@ export class MobileCorpusGateway {
       forcedScore?: number,
       forcedKind?: "first-letters",
     ) => {
+      // A title line (ਆਸਾ ਮਹਲਾ ੫ ॥) is not a line a Shabad is found by.
+      if (!heard && TITLE_POS.has(numberValue(row.pos))) return;
       const scored = forcedKind
         ? { score: forcedScore ?? 0, kind: forcedKind }
         : scoreSearchCandidate(
@@ -380,29 +511,38 @@ export class MobileCorpusGateway {
     };
     for (const raw of lineResult.values ?? []) addScoredRow(raw as DatabaseRow);
 
+    // A dotted letter counts as its plain letter, in what is typed and in what is stored.
     const initialField = isGurmukhi
-      ? "idx.initials_gurmukhi"
+      ? heard ? "idx.initials_gurmukhi" : PLAIN_INITIALS_SQL
       : "idx.initials_latin";
     const initialQuery = isGurmukhi
-      ? normalizeGurmukhi(trimmed).replaceAll(" ", "")
+      ? (heard ? normalizeGurmukhi(trimmed) : plainLetters(normalizeGurmukhi(trimmed))).replaceAll(" ", "")
       : normalizeRoman(trimmed).replaceAll(" ", "");
     // Gurmukhi initials use GLOB so that ੳ, ਅ and ੲ each match their whole vowel family.
     const initialOperator = isGurmukhi ? "GLOB" : "LIKE";
-    const initialPattern = isGurmukhi ? gurmukhiInitialGlob(initialQuery) : initialQuery;
+    const initialPattern = isGurmukhi ? gurmukhiInitialGlob(initialQuery.replace(/^[ੲੳ](?=ਸਨਕਪ)/u,'ੴ')) : initialQuery.replaceAll('w','v').replace(/^[eo](?=snkp)/,'i');
     const initialAny = isGurmukhi ? "*" : "%";
     const initialFamilyQuery = isGurmukhi ? gurmukhiInitialFamily(initialQuery) : initialQuery;
+    // Every first-letter match is ranked before any is dropped: lines that begin with the typed
+    // letters come before lines that merely contain them, then in reading order. (When listening,
+    // the earlier, narrower query is kept unchanged.)
+    const initialWhere = `l.id NOT IN (SELECT id FROM display_line WHERE role='editorial') AND (${initialField} ${initialOperator} ? OR ${initialField} ${initialOperator} ?) ${facets.clause}`;
     const initialResult = initialPattern
       ? await db.query(
           `SELECT l.id AS lineId, l.text_unit_id AS textUnitId,
         l.source_work_id AS sourceWorkId, l.ang, l.line_order AS lineOrder, l.gurmukhi, COALESCE(l.transliteration, '') AS transliteration,
         COALESCE(c.preferred_name, '') AS contributorName, COALESCE(u.title, 'Shabad') AS title,
-        COALESCE((SELECT group_concat(DISTINCT pc.content_type) FROM provider_content pc WHERE pc.text_unit_id = l.text_unit_id), '') AS providerTypes
+        (SELECT pos FROM display_line d WHERE d.id=l.id) AS pos, ${NITNEM_SQL} AS nitnem,
+        CASE WHEN ${initialField} ${initialOperator} ? THEN 1 ELSE 0 END AS wholeLine,
+        CASE WHEN ${initialField} ${initialOperator} ? THEN 1 ELSE 0 END AS fromStart, '' AS providerTypes
       FROM line_search_index idx JOIN canonical_line l ON l.id = idx.line_id
       JOIN text_unit u ON u.id = l.text_unit_id LEFT JOIN contributor c ON c.id = l.contributor_id
-      WHERE (${initialField} ${initialOperator} ? OR ${initialField} ${initialOperator} ?) ${facets.clause}
+      WHERE ${initialWhere}
       ORDER BY CASE WHEN ${initialField} ${initialOperator} ? THEN 0 ELSE 1 END,
-        CASE l.source_work_id WHEN 'source:G' THEN 0 ELSE 1 END, l.ang, l.line_order LIMIT 600`,
+        CASE l.source_work_id WHEN 'source:G' THEN 0 ELSE 1 END, ${heard ? "l.ang, l.line_order" : "pos"} LIMIT ${heard ? 600 : INITIAL_ROWS}`,
           [
+            initialPattern,
+            `${initialPattern}${initialAny}`,
             `${initialPattern}${initialAny}`,
             `${initialAny}${initialPattern}${initialAny}`,
             ...facets.params,
@@ -410,52 +550,71 @@ export class MobileCorpusGateway {
           ],
         )
       : { values: [] };
+    const initialCut = !heard && (initialResult.values ?? []).length >= INITIAL_ROWS;
     for (const raw of initialResult.values ?? []) {
       const row = raw as DatabaseRow;
-      const initials = isGurmukhi
-        ? gurmukhiInitialFamily(gurmukhiInitialQuery(String(row.gurmukhi)))
-        : latinInitialQuery(String(row.transliteration));
+      const fromStart = heard
+        ? (isGurmukhi ? gurmukhiInitialFamily(gurmukhiInitialQuery(String(row.gurmukhi))) : latinInitialQuery(String(row.transliteration))).startsWith(initialFamilyQuery)
+        : numberValue(row.fromStart) === 1;
       addScoredRow(
         row,
-        initials.startsWith(initialFamilyQuery) ? 790 : 690,
+        !heard && (/^[ੲ-ੴਅ-ਹੜ]+$/u.test(trimmed)||/^[b-df-hj-np-tv-z]+$/i.test(trimmed)) ? (fromStart?1150:1050) : fromStart ? 790 : 690,
         "first-letters",
       );
     }
 
     const seenUnits = new Set<string>();
-    const sabadResults: CorpusSearchResult[] = [...scoredRows.values()]
-      .sort(
-        (left, right) =>
-          right.score - left.score ||
-          sourcePriority(left.row) - sourcePriority(right.row) ||
-          numberValue(left.row.ang) - numberValue(right.row.ang) ||
-          numberValue(left.row.lineOrder) - numberValue(right.row.lineOrder),
-      )
-      .flatMap(({ row, kind, score }) => {
-        const unitId = String(row.textUnitId);
-        if (seenUnits.has(unitId)) return [];
-        seenUnits.add(unitId);
-        return [
-          {
-            id: `search:sabad:${unitId}`,
-            resultType: "sabad" as const,
-            textUnitId: unitId,
-            sourceWorkId: String(row.sourceWorkId),
-            title: String(row.title),
-            subtitle: `${String(row.contributorName)} · Ang ${numberValue(row.ang)}${kind === "first-letters" ? " · first-letter match" : kind === "phonetic" ? " · tolerant phrase match" : ""}`,
-            gurmukhi: String(row.gurmukhi),
-            transliteration: String(row.transliteration),
-            english: "",
-            ang: numberValue(row.ang),
-            contributorName: String(row.contributorName),
-            lineId: String(row.lineId),
-            matchKind: kind,
-            providerContentTypes: splitProviderTypes(row.providerTypes),
-            searchScore: score,
-          },
-        ];
-      })
-      .slice(0, limit);
+    // Order: score (first letters above a mid-line match), then Guru Granth Sahib before Dasam Bani
+    // and the Vaars (owner, 21 December 2026), then within a source an exact line, a Rahao or
+    // opening line, Nitnem, and reading order. Listening keeps its earlier order.
+    const tierOf = ({ row, kind }: { row: DatabaseRow; kind: string }) =>
+      kind === "first-letters" && numberValue(row.wholeLine) ? 0 : lineTier(row);
+    const ranked = [...scoredRows.values()].sort(
+      (left, right) =>
+        right.score - left.score ||
+        (heard ? 0 : sourcePriority(left.row) - sourcePriority(right.row)) ||
+        (heard ? 0 : tierOf(left) - tierOf(right)) ||
+        (heard ? sourcePriority(left.row) - sourcePriority(right.row) : 0) ||
+        (heard
+          ? numberValue(left.row.ang) - numberValue(right.row.ang) || numberValue(left.row.lineOrder) - numberValue(right.row.lineOrder)
+          : numberValue(left.row.pos) - numberValue(right.row.pos)),
+    );
+    // The same words at several places are shown once, with every place kept beneath.
+    const folded = new Map<string, CorpusSearchResult>();
+    const allSabad: CorpusSearchResult[] = [];
+    for (const { row, kind, score } of ranked) {
+      const unitId = String(row.textUnitId);
+      // One line per Shabad when listening or matching loosely; every first-letter line otherwise.
+      if ((heard || kind !== "first-letters") && seenUnits.has(unitId)) continue;
+      seenUnits.add(unitId);
+      const result: CorpusSearchResult = {
+        id: `search:sabad:${heard ? unitId : String(row.lineId)}`,
+        resultType: "sabad" as const,
+        textUnitId: unitId,
+        sourceWorkId: String(row.sourceWorkId),
+        title: String(row.title),
+        subtitle: `${String(row.contributorName)} · Ang ${numberValue(row.ang)}${kind === "first-letters" ? " · first-letter match" : kind === "phonetic" ? " · tolerant phrase match" : ""}`,
+        gurmukhi: String(row.gurmukhi),
+        transliteration: String(row.transliteration),
+        english: "",
+        ang: numberValue(row.ang),
+        contributorName: String(row.contributorName),
+        lineId: String(row.lineId),
+        matchKind: kind,
+        providerContentTypes: splitProviderTypes(row.providerTypes),
+        searchScore: score,
+        ...(heard ? {} : { matchTier: tierOf({ row, kind }) }),
+      };
+      const sameWords = heard ? undefined : folded.get(`${kind}|${String(row.gurmukhi).normalize("NFC").replace(/[॥੦-੯\s]+/gu, " ").trim()}`);
+      if (sameWords) {
+        (sameWords.places ??= []).push({ gurmukhi: String(row.gurmukhi), lineId: String(row.lineId), textUnitId: unitId, sourceWorkId: String(row.sourceWorkId), ang: numberValue(row.ang), contributorName: String(row.contributorName) });
+        continue;
+      }
+      if (!heard) folded.set(`${kind}|${String(row.gurmukhi).normalize("NFC").replace(/[॥੦-੯\s]+/gu, " ").trim()}`, result);
+      allSabad.push(result);
+    }
+    const sabadResults = allSabad.slice(0, limit);
+    const totals = { total: allSabad.length, cutOff: initialCut || (lineResult.values ?? []).length >= 1800 };
 
     if (isGurmukhi) {
       const forms = await db.query(
@@ -473,6 +632,32 @@ export class MobileCorpusGateway {
         });
     }
 
+    if(!heard && mode==='auto' && !filters.providerContentTypes.length && !facets.clause.trim()){
+      // English meaning: whole words, each word separately. Words of four letters or more are
+      // searched as typed; a query of short words only ("God") is searched when asked for.
+      const typed=isGurmukhi?[]:Array.from(new Set(query.toLowerCase().match(/[a-z]+/g)??[])).slice(0,10);
+      const long=typed.filter(w=>w.length>=4);
+      const words=long.length?long:options.english?typed.filter(w=>w.length>=2):[];
+      const where=`${words.map(()=>'instr(e.words,?)>0').join(' AND ')} AND e.line_id NOT IN (SELECT id FROM display_line WHERE role='editorial')`;
+      const params=words.map(w=>' '+w+' ');
+      // Every match is ranked and counted before five are taken; a title's gloss ("Pauree:") is not a meaning.
+      const every=words.length?((await db.query(`SELECT e.line_id AS id,e.provider,(SELECT pos FROM display_line d WHERE d.id=e.line_id) AS pos FROM search_english e JOIN canonical_line l ON l.id=e.line_id
+        WHERE ${where} ORDER BY e.provider='tggsp' DESC,l.source_work_id='source:G' DESC,l.ang,l.line_order,l.id`,params)).values??[]).filter(row=>!TITLE_POS.has(numberValue(row.pos))):[];
+      const englishTotal=every.length;
+      const shown=every.slice(0,5);
+      const english=shown.length?await db.query(`SELECT l.id,l.text_unit_id unit,l.ang,l.gurmukhi,l.source_work_id source,c.preferred_name name,e.original en,e.provider
+        FROM search_english e JOIN canonical_line l ON l.id=e.line_id LEFT JOIN contributor c ON l.contributor_id=c.id
+        WHERE ${shown.map(()=>'(e.line_id=? AND e.provider=?)').join(' OR ')}`,shown.flatMap(row=>[String(row.id),String(row.provider)])):{values:[]};
+      const order=new Map(shown.map((row,index)=>[`${String(row.id)}|${String(row.provider)}`,index]));
+      (english.values??[]).sort((left,right)=>(order.get(`${String(left.id)}|${String(left.provider)}`)??0)-(order.get(`${String(right.id)}|${String(right.provider)}`)??0));
+      // Short words only: say whether English holds them, so the screen can offer the search.
+      const short=!words.length&&!isGurmukhi?typed.filter(w=>w.length>=2&&w.length<=3):[];
+      const englishHeld=short.length>0&&short.length===typed.length&&!sabadResults.some(row=>row.matchKind==='text')&&Boolean((await db.query(`SELECT 1 AS hit FROM search_english e WHERE ${short.map(()=>'instr(e.words,?)>0').join(' AND ')} LIMIT 1`,short.map(w=>' '+w+' '))).values?.length);
+      const matches:CorpusSearchResult[]=(english.values??[]).map(r=>({id:'en:'+r.id+':'+r.provider,resultType:'translation',textUnitId:String(r.unit),sourceWorkId:String(r.source),title:String(r.provider),subtitle:'',gurmukhi:String(r.gurmukhi),transliteration:'',english:String(r.en),ang:Number(r.ang),contributorName:String(r.name??''),lineId:String(r.id),matchKind:'analysis',providerContentTypes:[]}));
+      // English leads only when the typing is plainly English: it is found there and Gurbani gives nothing closer than a loose match.
+      const englishFirst=matches.length>0&&(options.english||!sabadResults.some(row=>row.matchKind!=='phonetic'));
+      return {query:trimmed,mode:isGurmukhi?'gurmukhi':matches.length?'english':'latin',results:[...sabadResults,...matches],candidateForms:[...candidateMap.values()].slice(0,12),...totals,englishTotal,englishFirst,englishHeld,englishWords:words};
+    }
     const providerTypeFilter = filters.providerContentTypes.length
       ? `AND p.content_type IN (${filters.providerContentTypes.map(() => "?").join(",")})`
       : "";
@@ -839,12 +1024,31 @@ export class MobileCorpusGateway {
       GROUP BY raag_id, raag ORDER BY MIN(ang), raag`,
       [sourceWorkId, sourceWorkId],
     );
-    return (result.values ?? []).map((row) => ({
+    const rows = (result.values ?? []).map((row) => ({
       id: String(row.id),
       name: String(row.name),
       unitCount: numberValue(row.unitCount),
       lineCount: numberValue(row.lineCount),
     }));
+    // The one stored label "Svaiyay Mehl 5" is shown as its two sections, by each line's own place.
+    const at = rows.findIndex((row) => row.name === SAVAIYE_STORED);
+    if (at < 0) return rows;
+    const sections = await Promise.all(
+      Object.entries(SAVAIYE_RANGES).map(async ([name, [from, to]]) => {
+        const counted = first(
+          (
+            await db.query(
+              `SELECT COUNT(DISTINCT text_unit_id) AS unitCount, COUNT(id) AS lineCount FROM canonical_line
+               WHERE raag = ? AND ${LINE_NUMBER_SQL("id")} BETWEEN ? AND ?`,
+              [SAVAIYE_STORED, from, to],
+            )
+          ).values,
+        );
+        return { id: `section:${name}`, name, unitCount: numberValue(counted.unitCount), lineCount: numberValue(counted.lineCount) };
+      }),
+    );
+    rows.splice(at, 1, ...sections);
+    return rows;
   }
 
   async raagContributorSummaries(
@@ -867,6 +1071,24 @@ export class MobileCorpusGateway {
     }));
   }
 
+  async contributorRaags(contributorId: string, sourceWorkId = "source:G"): Promise<Array<{ name: string; unitCount: number }>> {
+    const db = await this.db();
+    const members = membersOf(contributorId);
+    const [mukhbak, bhatts] = [SAVAIYE_RANGES[SAVAIYE_MUKHBAK], SAVAIYE_RANGES[SAVAIYE_BHATTS]];
+    const number = LINE_NUMBER_SQL("l.id");
+    const result = await db.query(
+      `SELECT CASE WHEN l.raag = ? AND ${number} BETWEEN ${mukhbak[0]} AND ${mukhbak[1]} THEN ?
+                   WHEN l.raag = ? AND ${number} BETWEEN ${bhatts[0]} AND ${bhatts[1]} THEN ?
+                   WHEN l.raag = ? THEN ? ELSE l.raag END AS name,
+              COUNT(DISTINCT l.text_unit_id) AS unitCount, MIN(d.pos) AS firstPos
+       FROM canonical_line l JOIN display_line d ON d.id = l.id
+       WHERE l.source_work_id = ? AND l.contributor_id IN (${members.map(() => "?").join(",")}) AND COALESCE(l.raag, '') <> ''
+       GROUP BY name ORDER BY firstPos`,
+      [SAVAIYE_STORED, SAVAIYE_MUKHBAK, SAVAIYE_STORED, SAVAIYE_BHATTS, SAVAIYE_STORED, AFTER_SAVAIYE_STORED, sourceWorkId, ...members],
+    );
+    return (result.values ?? []).map(row => ({ name: String(row.name), unitCount: numberValue(row.unitCount) }));
+  }
+
   async raagUnits(
     raag: string,
     sourceWorkId = "source:G",
@@ -881,26 +1103,29 @@ export class MobileCorpusGateway {
         ? [contributorIds]
         : []
     ).flatMap((id) =>
-      id === COMBINED_BHAI_GURDAS_ID ? BHAI_GURDAS_CONTRIBUTORS : [id],
+      membersOf(id),
     );
     const contributorClause = selected.length
       ? `AND l.contributor_id IN (${selected.map(() => "?").join(",")})`
       : "";
+    const section = SAVAIYE_RANGES[raag];
+    const raagClause = section ? `l.raag = ? AND ${LINE_NUMBER_SQL("l.id")} BETWEEN ${section[0]} AND ${section[1]}` : "l.raag = ?";
+    if (section) raag = SAVAIYE_STORED;
     const result = await db.query(
       `SELECT u.id, u.source_work_id AS sourceWorkId,
         COALESCE(u.title, 'Shabad') AS title, COALESCE(MIN(l.contributor_id), '') AS contributorId,
         COALESCE(MIN(c.preferred_name), 'Unknown contributor') AS contributorName,
         MIN(l.ang) AS firstAng, MAX(l.ang) AS lastAng, COUNT(l.id) AS lineCount,
         COALESCE(MIN(l.raag), 'Unclassified') AS raag,
-        COALESCE((SELECT x.gurmukhi FROM canonical_line x WHERE x.text_unit_id = u.id ORDER BY x.ang, x.line_order LIMIT 1), '') AS preview,
+        COALESCE((SELECT title FROM display_unit WHERE unit_id=u.id), '') AS preview,
         COALESCE((SELECT x.transliteration FROM canonical_line x WHERE x.text_unit_id = u.id ORDER BY x.ang, x.line_order LIMIT 1), '') AS transliteration
       FROM text_unit u JOIN canonical_line l ON l.text_unit_id = u.id
       LEFT JOIN contributor c ON c.id = l.contributor_id
-      WHERE u.source_work_id = ? AND l.raag = ? ${contributorClause}
-      GROUP BY u.id ORDER BY firstAng, u.unit_order LIMIT ? OFFSET ?`,
+      WHERE u.source_work_id = ? AND ${raagClause} ${contributorClause}
+      GROUP BY u.id ORDER BY (SELECT pos FROM display_unit WHERE unit_id=u.id), u.unit_order LIMIT ? OFFSET ?`,
       [sourceWorkId, raag, ...selected, limit, offset],
     );
-    return (result.values ?? []).map(textUnitSummary);
+    return this.named((result.values ?? []).map(textUnitSummary));
   }
 
   async namedBanis(sourceWorkId = "source:G"): Promise<BaniSummary[]> {
@@ -928,6 +1153,25 @@ export class MobileCorpusGateway {
       tggspTranslatedLines: numberValue(row.tggspTranslatedLines),
       tggspAvailable: numberValue(row.tggspTranslatedLines) > 0,
     }));
+    // The number of lines listed is the number shown: rows left out (A5) are not counted, and
+    // Chaupai Sahib counts its ending (A6).
+    const links = await db
+      .query(
+        `SELECT x.bani_id AS baniId, x.line_order AS "order", x.canonical_line_id AS canonicalLineId, x.mapping_status AS status,
+          (SELECT m.canonical_line_id FROM bani_line_member m WHERE m.bani_id=x.bani_id AND m.line_order=x.line_order AND m.role='words' ORDER BY m.member_order LIMIT 1) AS wordsOf
+         FROM bani_line_crosswalk x WHERE x.bani_id IN (SELECT bani_id FROM bani_line_crosswalk WHERE mapping_status IN ('heading_words','unmapped'))`,
+      )
+      .catch(() => ({ values: [] as DatabaseRow[] }));
+    const byBani = new Map<string, BaniRowLink[]>();
+    for (const row of links.values ?? []) {
+      const list = byBani.get(String(row.baniId)) ?? [];
+      list.push({ order: numberValue(row.order), canonicalLineId: row.canonicalLineId ? String(row.canonicalLineId) : null, status: String(row.status ?? ""), wordsOf: row.wordsOf ? String(row.wordsOf) : null });
+      byBani.set(String(row.baniId), list);
+    }
+    for (const row of rows) {
+      row.verseCount -= hiddenBaniRows(row.id, byBani.get(row.id) ?? []).size;
+      if (row.id === CHAUPAI_ENDING.bani) row.verseCount += CHAUPAI_ENDING.last - CHAUPAI_ENDING.first + 1;
+    }
     if (sourceWorkId === "all" || sourceWorkId === "source:G") {
       const fullAnand = rows.find((row) => row.token === "anand");
       if (fullAnand) {
@@ -937,16 +1181,64 @@ export class MobileCorpusGateway {
           token: "anand-short",
           gurmukhi: "ਅਨੰਦੁ ਸਾਹਿਬ — ਪਹਿਲੀਆਂ ੫ ਪਉੜੀਆਂ ਅਤੇ ਅੰਤਿਮ ਪਉੜੀ",
           transliteration: "Anand Sahib — first 5 Pauris and final Pauri",
-          verseCount: 35,
+          // Its 35 stored rows (0 to 28 and 205 to 210), less any of them that are not shown.
+          verseCount: 35 - [...hiddenBaniRows(fullAnand.id, byBani.get(fullAnand.id) ?? []).keys()].filter((order) => order <= 28 || (order >= 205 && order <= 210)).length,
         });
       }
     }
     return rows;
   }
 
+  /**
+   * A Bani as it is shown. The stored rows are read whole (storedBani) and then two agreed display
+   * rules are applied: the added Mangal rows and the Rehras name line are not shown (A5), and
+   * Chaupai Sahib read by itself ends with the Svaiya and Dohra that Rehras Sahib holds (A6).
+   * Row numbers and ids are the stored ones throughout.
+   */
   async getBani(baniId: string): Promise<BaniView> {
     if (baniId.startsWith("tggsp:collection:"))
       return this.getTggspCollection(baniId.slice("tggsp:collection:".length));
+    const bani = await this.storedBani(baniId);
+    const sourceBaniId = baniId === "reading:anand-short" ? "bani:banidb:10" : baniId;
+    const db = await this.db();
+    const links = ((
+      await db.query(
+        `SELECT x.line_order AS "order", x.canonical_line_id AS canonicalLineId, x.mapping_status AS status,
+          (SELECT m.canonical_line_id FROM bani_line_member m WHERE m.bani_id=x.bani_id AND m.line_order=x.line_order AND m.role='words' ORDER BY m.member_order LIMIT 1) AS wordsOf
+         FROM bani_line_crosswalk x WHERE x.bani_id=? ORDER BY x.line_order`,
+        [sourceBaniId],
+      ).catch(() => ({ values: [] as DatabaseRow[] }))
+    ).values ?? []).map((row): BaniRowLink => ({
+      order: numberValue(row.order),
+      canonicalLineId: row.canonicalLineId ? String(row.canonicalLineId) : null,
+      status: String(row.status ?? ""),
+      wordsOf: row.wordsOf ? String(row.wordsOf) : null,
+    }));
+    const hidden = hiddenBaniRows(sourceBaniId, links);
+    const byOrder = new Map(bani.lines.map((line) => [line.order, line]));
+    const moved: Record<string, string> = {};
+    for (const [order, landing] of hidden) {
+      const from = byOrder.get(order);
+      const to = byOrder.get(landing);
+      // In a selection (short Anand Sahib) the landing row may not be shown; then the row stays.
+      if (from && to) moved[from.id] = to.id;
+    }
+    let lines = bani.lines.filter((line) => !moved[line.id]);
+    if (baniId === CHAUPAI_ENDING.bani) {
+      const rehras = await this.storedBani(CHAUPAI_ENDING.from);
+      const text = new Map(rehras.lines.map((line) => [line.order, line.gurmukhi]));
+      if (chaupaiEndingHolds(bani.lines.map((line) => line.gurmukhi), text)) {
+        const last = bani.lines.reduce((most, line) => Math.max(most, line.order), -1);
+        const ending = rehras.lines.filter((line) => line.order >= CHAUPAI_ENDING.first && line.order <= CHAUPAI_ENDING.last);
+        // The very rows of Rehras Sahib (same ids), so a bookmark made in either Bani is one place.
+        lines = [...lines, ...ending.map((line, index) => ({ ...line, id: baniRowId(CHAUPAI_ENDING.from, line.order), order: last + 1 + index, sharedFrom: { token: rehras.token, order: line.order } }))];
+      }
+    }
+    return { ...bani, lines, moved, verseCount: lines.length };
+  }
+
+  /** Every stored row of a Bani, in stored order, nothing left out or added. */
+  private async storedBani(baniId: string): Promise<BaniView> {
     const shortAnand = baniId === "reading:anand-short";
     const sourceBaniId = shortAnand ? "bani:banidb:10" : baniId;
     const db = await this.db();
@@ -1533,6 +1825,13 @@ export class MobileCorpusGateway {
 
 
   /** English, Raag and writer for a set of lines, to show under search and listening results. */
+  async meaningLines(ids:string[]):Promise<CanonicalLine[]> {
+    const rows=await this.enrichTggsp(await this.linesByIds(ids));
+    const visible=new Set(ids);
+    const extra=[...new Set(rows.flatMap(l=>[l.tggspCoveredByLineId]).filter((id):id is string=>!!id&&!visible.has(id)))];
+    return extra.length ? [...rows,...await this.enrichTggsp(await this.linesByIds(extra))] : rows;
+  }
+
   async lineSummaries(ids: string[]): Promise<Map<string, LineSummary>> {
     const wanted = [...new Set(ids.filter(Boolean))].slice(0, 400);
     const found = new Map<string, LineSummary>();
@@ -1561,11 +1860,12 @@ export class MobileCorpusGateway {
   /** How often one written form occurs, in the whole library or within one source or one Bani. */
   async wordCount(word: string, scope: WordScope = {}): Promise<WordCount> {
     const db = await this.db();
-    const where = wordScopeSql(scope);
+    const named=scope.baniId&&!scope.baniId.startsWith('tggsp:collection:');
+    const where=named?{clause:'AND t.bani_id=?',params:[scope.baniId]}:wordScopeSql(scope);
     const result = await db.query(
       `SELECT COUNT(*) AS occurrences, COUNT(DISTINCT t.line_id) AS lines,
               COUNT(DISTINCT t.text_unit_id) AS shabads
-       FROM token_occurrence t
+       FROM ${named?"reading_word":"reading_token"} t
        WHERE t.token_class = 'lexical_gurmukhi' AND t.comparison_form = ? ${where.clause}`,
       [word.normalize("NFC"), ...where.params],
     );
@@ -1580,16 +1880,24 @@ export class MobileCorpusGateway {
   /** The lines in which a written form occurs, within the same scope as wordCount. */
   async wordLines(word: string, scope: WordScope = {}, limit = 40, offset = 0): Promise<WordLine[]> {
     const db = await this.db();
-    const where = wordScopeSql(scope);
+    const named=scope.baniId&&!scope.baniId.startsWith('tggsp:collection:');
+    const where=named?{clause:'AND t.bani_id=?',params:[scope.baniId]}:wordScopeSql(scope);
+    if(named){
+      const result=await db.query(`SELECT DISTINCT t.line_id AS id,coalesce(l.source_work_id,a.source_work_id) AS sourceWorkId,coalesce(t.text_unit_id,'') AS textUnitId,coalesce(l.ang,0) AS ang,b.gurmukhi,b.transliteration,coalesce(l.raag,'') AS raag,coalesce(c.preferred_name,'') AS contributorName,b.translation_bdb_en AS english,t.seq
+      FROM reading_word t JOIN bani_collection_line b ON b.bani_id=CASE WHEN t.bani_id='reading:anand-short' THEN 'bani:banidb:10' ELSE t.bani_id END AND b.line_order=t.seq
+      JOIN bani_collection a ON a.id=b.bani_id LEFT JOIN canonical_line l ON l.id=t.line_id LEFT JOIN contributor c ON c.id=l.contributor_id
+      WHERE t.bani_id=? AND t.comparison_form=? ORDER BY t.seq LIMIT ? OFFSET ?`,[scope.baniId,word.normalize('NFC'),limit,offset]);
+      return (result.values??[]) as unknown as WordLine[];
+    }
     const result = await db.query(
       `SELECT DISTINCT l.id, l.source_work_id AS sourceWorkId, l.text_unit_id AS textUnitId, l.ang,
           l.gurmukhi, COALESCE(l.transliteration, '') AS transliteration, COALESCE(l.raag, '') AS raag,
           COALESCE(c.preferred_name, '') AS contributorName,
           COALESCE((SELECT content FROM line_translation x WHERE x.canonical_line_id = l.id AND x.provider = 'banidb' AND x.language = 'en'), '') AS english
-       FROM token_occurrence t JOIN canonical_line l ON l.id = t.line_id
+       FROM ${named?"reading_word":"reading_token"} t JOIN canonical_line l ON l.id = t.line_id
        LEFT JOIN contributor c ON c.id = l.contributor_id
        WHERE t.token_class = 'lexical_gurmukhi' AND t.comparison_form = ? ${where.clause}
-       ORDER BY l.source_work_id = 'source:G' DESC, l.source_work_id, l.ang, l.line_order LIMIT ? OFFSET ?`,
+       ORDER BY l.source_work_id = 'source:G' DESC, l.source_work_id, l.ang, l.line_order, CAST(l.upstream_id AS INTEGER), l.id LIMIT ? OFFSET ?`,
       [word.normalize("NFC"), ...where.params, limit, offset],
     );
     return (result.values ?? []).map((row) => ({
@@ -1628,10 +1936,14 @@ export class MobileCorpusGateway {
     });
     if (lineId) {
       const here = await db.query(
-        `SELECT ${columns} FROM tggsp_line_term WHERE canonical_line_id = ? AND headword = ? LIMIT 1`,
+        `SELECT ${columns} FROM tggsp_line_term WHERE canonical_line_id = ? AND headword = ? ORDER BY collection_code,word_id,id`,
         [lineId, form],
       );
-      if (here.values?.length) return shape(here.values[0] as DatabaseRow, true);
+      if (here.values?.length) {
+        const entries = here.values.map(row=>shape(row as DatabaseRow,true));
+        const unique = [...new Map(entries.map(entry=>[JSON.stringify(entry),entry])).values()];
+        return {...unique[0],alternatives:unique.slice(1)};
+      }
     }
     const elsewhere = await db.query(
       `SELECT ${columns}, COUNT(*) AS uses FROM tggsp_line_term WHERE headword = ?
@@ -1657,18 +1969,20 @@ export class MobileCorpusGateway {
   /** The written forms that occur most often, within one source or one Bani. */
   async rankedWords(scope: WordScope = {}, letter = "", limit = 100, offset = 0): Promise<FrequencyPage> {
     const db = await this.db();
-    const where = wordScopeSql(scope);
-    const letterClause = letter ? "AND t.exact_form LIKE ?" : "";
-    const params = [...where.params, ...(letter ? [`${letter}%`] : [])];
+    const named=scope.baniId&&!scope.baniId.startsWith('tggsp:collection:');
+    const where=named?{clause:'AND t.bani_id=?',params:[scope.baniId]}:wordScopeSql(scope);
+    const group=({ੳ:'ੳਉਊਓ',ਅ:'ਅਆਐਔ',ੲ:'ੲਇਈਏ'} as Record<string,string>)[letter]||letter;
+    const letterClause = letter ? "AND t.exact_form GLOB ?" : "";
+    const params = [...where.params, ...(letter ? [`[${group}]*`] : [])];
     const [count, rows] = await Promise.all([
       db.query(
-        `SELECT COUNT(*) AS total FROM (SELECT t.exact_form FROM token_occurrence t
+        `SELECT COUNT(*) AS total FROM (SELECT t.exact_form FROM ${named?"reading_word":"reading_token"} t
           WHERE t.token_class = 'lexical_gurmukhi' ${where.clause} ${letterClause} GROUP BY t.exact_form)`,
         params,
       ),
       db.query(
         `SELECT t.exact_form AS form, COUNT(*) AS frequency, COUNT(DISTINCT t.line_id) AS distinctLines
-         FROM token_occurrence t WHERE t.token_class = 'lexical_gurmukhi' ${where.clause} ${letterClause}
+         FROM ${named?"reading_word":"reading_token"} t WHERE t.token_class = 'lexical_gurmukhi' ${where.clause} ${letterClause}
          GROUP BY t.exact_form ORDER BY frequency DESC, t.exact_form LIMIT ? OFFSET ?`,
         [...params, limit, offset],
       ),
@@ -1785,6 +2099,11 @@ export class MobileCorpusGateway {
   }
 
   async linesByIds(ids: string[]): Promise<CanonicalLine[]> {
+    if(ids.length>300){
+      const batches:CanonicalLine[]=[];
+      for(let i=0;i<ids.length;i+=300)batches.push(...await this.linesByIds(ids.slice(i,i+300)));
+      return batches;
+    }
     if (!ids.length) return [];
     const db = await this.db();
     const placeholders = ids.map(() => "?").join(",");
@@ -1795,8 +2114,13 @@ export class MobileCorpusGateway {
       FROM canonical_line l LEFT JOIN contributor c ON c.id = l.contributor_id WHERE l.id IN (${placeholders})`,
       ids,
     );
+    const local=ids.filter(id=>id.startsWith('bani-line:'));
+    const extra=local.length?await db.query(`SELECT 'bani-line:'||b.bani_id||':'||b.line_order AS id,b.gurmukhi,b.line_order AS 'order',
+    a.source_work_id AS sourceWorkId,0 AS ang,'' AS textUnitId,a.transliteration AS contributorName
+    FROM bani_collection_line b JOIN bani_collection a ON a.id=b.bani_id
+    WHERE 'bani-line:'||b.bani_id||':'||b.line_order IN (${local.map(()=>'?').join(',')})`,local):{values:[]};
     const byId = new Map(
-      (result.values ?? []).map((row) => [
+      [...(result.values??[]),...(extra.values??[])].map((row) => [
         String(row.id),
         row as unknown as CanonicalLine,
       ]),
@@ -1812,18 +2136,14 @@ export class MobileCorpusGateway {
       `SELECT u.id, u.source_work_id AS sourceWorkId, COALESCE(u.title, 'Shabad') AS title,
       COALESCE(MIN(l.contributor_id), '') AS contributorId, COALESCE(MIN(c.preferred_name), '') AS contributorName,
       MIN(l.ang) AS firstAng, MAX(l.ang) AS lastAng, COUNT(l.id) AS lineCount, COALESCE(MIN(l.raag), 'Unclassified') AS raag,
-      COALESCE((SELECT x.gurmukhi FROM canonical_line x WHERE x.text_unit_id=u.id ORDER BY x.ang,x.line_order LIMIT 1),'') AS preview,
+      COALESCE((SELECT title FROM display_unit WHERE unit_id=u.id),'') AS preview,
       COALESCE((SELECT x.transliteration FROM canonical_line x WHERE x.text_unit_id=u.id ORDER BY x.ang,x.line_order LIMIT 1),'') AS transliteration
       FROM text_unit u JOIN canonical_line l ON l.text_unit_id=u.id LEFT JOIN contributor c ON c.id=l.contributor_id
       WHERE u.id IN (${placeholders}) GROUP BY u.id`,
       ids,
     );
-    const byId = new Map(
-      (result.values ?? []).map((row) => [
-        String(row.id),
-        textUnitSummary(row),
-      ]),
-    );
+    const named = await this.named((result.values ?? []).map(textUnitSummary));
+    const byId = new Map(named.map((row) => [row.id, row]));
     return ids.flatMap((id) => (byId.get(id) ? [byId.get(id)!] : []));
   }
 
@@ -1843,22 +2163,21 @@ export class MobileCorpusGateway {
       unitCount: numberValue(row.unitCount),
       lineCount: numberValue(row.lineCount),
     }));
-    const gurdasRows = rows.filter((row) =>
-      BHAI_GURDAS_CONTRIBUTORS.includes(row.id),
+    // The four stored Kal records are listed as one row; the records themselves stay as they are.
+    const kal = rows.filter((row) => KAL_CONTRIBUTORS.includes(row.id));
+    if (kal.length !== KAL_CONTRIBUTORS.length) return rows;
+    const counted = first(
+      (
+        await db.query(
+          `SELECT COUNT(DISTINCT text_unit_id) AS unitCount, COUNT(id) AS lineCount FROM canonical_line
+           WHERE contributor_id IN (${KAL_CONTRIBUTORS.map(() => "?").join(",")}) AND (? = 'all' OR source_work_id = ?)`,
+          [...KAL_CONTRIBUTORS, sourceWorkId, sourceWorkId],
+        )
+      ).values,
     );
-    if (!gurdasRows.length) return rows;
-    return [
-      ...rows.filter((row) => !BHAI_GURDAS_CONTRIBUTORS.includes(row.id)),
-      {
-        id: COMBINED_BHAI_GURDAS_ID,
-        name: "Bhai Gurdas Ji",
-        type: "author",
-        unitCount: gurdasRows.reduce((sum, row) => sum + row.unitCount, 0),
-        lineCount: gurdasRows.reduce((sum, row) => sum + row.lineCount, 0),
-      },
-    ]
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .slice(0, limit);
+    const combined = { id: COMBINED_KAL_ID, name: COMBINED_KAL_NAME, type: kal[0].type, unitCount: numberValue(counted.unitCount), lineCount: numberValue(counted.lineCount) };
+    const at = rows.indexOf(kal[0]);
+    return [...rows.slice(0, at), combined, ...rows.slice(at)].filter((row) => !KAL_CONTRIBUTORS.includes(row.id));
   }
 
   async glossary(query: string, limit = 20): Promise<GlossaryResult[]> {
@@ -1936,7 +2255,7 @@ export class MobileCorpusGateway {
       `SELECT u.id AS textUnitId, u.source_work_id AS sourceWorkId,
         COALESCE(u.title, 'Analysed Shabad') AS title, '' AS lineId, MIN(l.ang) AS ang,
         COALESCE(MIN(c.preferred_name), '') AS contributorName,
-        COALESCE((SELECT x.gurmukhi FROM canonical_line x WHERE x.text_unit_id = u.id ORDER BY x.ang, x.line_order LIMIT 1), '') AS gurmukhi,
+        COALESCE((SELECT title FROM display_unit WHERE unit_id=u.id), '') AS gurmukhi,
         COALESCE((SELECT x.transliteration FROM canonical_line x WHERE x.text_unit_id = u.id ORDER BY x.ang, x.line_order LIMIT 1), '') AS transliteration,
         group_concat(DISTINCT p.content_type) AS providerTypes
       FROM text_unit u JOIN canonical_line l ON l.text_unit_id = u.id
@@ -2063,27 +2382,9 @@ export class MobileCorpusGateway {
    * time). Once the current one is confirmed complete, the old files are deleted. Failures
    * are ignored: this must never stop the reader from opening.
    */
-  private async removeOldDatabases(): Promise<void> {
-    try {
-      const listed = await this.sqlite.getDatabaseList();
-      for (const file of listed.values ?? []) {
-        const match = /^(gurbani_reader_v\d+)SQLite\.db$/u.exec(String(file));
-        if (!match || match[1] === MOBILE_DATABASE_NAME) continue;
-        try {
-          const old = await this.sqlite.createConnection(match[1], false, "no-encryption", 1, false);
-          await old.delete();
-          await this.sqlite.closeConnection(match[1], false).catch(() => undefined);
-        } catch {
-          // Leave it; it will be tried again on the next launch.
-        }
-      }
-    } catch {
-      // The platform could not list databases (web): nothing to clean.
-    }
-  }
-
+  // Preserve the previous release for recovery during the preview.
   protected db(): Promise<SQLiteDBConnection> {
-    if (!this.connection) this.connection = this.open();
+    if (!this.connection) this.connection = this.open().catch(error => {this.connection=null; throw error;});
     return this.connection;
   }
 
@@ -2126,7 +2427,10 @@ export class MobileCorpusGateway {
       return this.open(true);
     }
     this.installComplete = linesInstalled >= MINIMUM_CORPUS_LINES;
-    if (this.installComplete) void this.removeOldDatabases();
+    if(!this.installComplete)throw new Error("Incomplete reading database");
+    const check=await db.query("SELECT (SELECT version FROM refresh_receipt WHERE id=1) AS version,(SELECT count(*) FROM display_line) AS lines,(SELECT count(*) FROM display_unit) AS units,(SELECT count(*) FROM stable_line_reference) AS refs");
+    const row=check.values?.[0];
+    if(Number(row?.version)!==18||Number(row?.lines)!==69191||Number(row?.refs)!==69191||Number(row?.units)!==6521)throw new Error("Unverified reading database");
     await this.ensureSchemaV2(db);
     await db.execute(MOBILE_SCHEMA_SQL, true);
     await db.run(`INSERT OR REPLACE INTO metadata(key, value) VALUES (?, ?)`, [
@@ -2269,6 +2573,19 @@ function first(values: DatabaseRow[] | undefined): DatabaseRow {
 
 function numberValue(value: unknown): number {
   return typeof value === "number" ? value : Number(value ?? 0);
+}
+
+/**
+ * The role a reading screen shows for each line: the database's provisional role refined by the
+ * shared rule (shabad-identity.ts), so a title missed by the database is set as a title and an
+ * ordinary line wrongly marked as one is set as Gurbani. The helper columns are removed.
+ */
+function shownRoles(rows: DatabaseRow[]): DatabaseRow[] {
+  return rows.map(({ roleWork, roleGloss, ...row }) => {
+    const provisional = String(row.displayRole ?? "text") as IdentityRow["provisional"];
+    const kind = lineKind({ work: String(roleWork ?? ""), provisional, gloss: String(roleGloss ?? ""), gurmukhi: String(row.gurmukhi ?? "") }).kind;
+    return { ...row, displayRole: kind === "title" ? "heading" : kind === "gurbani" ? "text" : kind };
+  });
 }
 
 function textUnitSummary(row: DatabaseRow): TextUnitSummary {
@@ -2436,7 +2753,7 @@ function searchFacetSql(
   }
   if (filters.contributorIds.length) {
     const contributorIds = filters.contributorIds.flatMap((id) =>
-      id === COMBINED_BHAI_GURDAS_ID ? BHAI_GURDAS_CONTRIBUTORS : [id],
+      membersOf(id),
     );
     clauses.push(
       `${lineAlias}.contributor_id IN (${contributorIds.map(() => "?").join(",")})`,

@@ -5,14 +5,15 @@ import { App as NativeApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WordScope } from '../types';
+import { backStep, BACK_WINDOW_MS } from './back';
 
 export type Tab = 'home' | 'read' | 'yours';
 
 export type Route =
   | { name: Tab }
   | { name: 'search'; q?: string }
-  | { name: 'listen'; preview?: string }
-  | { name: 'heard'; unitId: string; lineId: string | null; heardText: string }
+  | { name: 'listen'; preview?: string; resume?: import('./Listen').ListenResume }
+  | { name: 'heard'; unitId: string; lineId: string | null; heardText: string; liveMatch?:boolean; alternatives?:import('../lib/listen-session').ListenCandidate[]; rejected?: string[] }
   | { name: 'banis'; group?: string }
   | { name: 'mahala9' }
   | { name: 'sanskar' }
@@ -22,7 +23,7 @@ export type Route =
   | { name: 'raag'; raag: string }
   | { name: 'reader'; kind: 'bani' | 'shabad' | 'ang' | 'vaar'; id: string; lineId?: string | null }
   | { name: 'words'; scope?: WordScope; scopeLabel?: string }
-  | { name: 'word'; word: string; scope?: WordScope; scopeLabel?: string }
+  | { name: 'word'; word: string; lineId?: string; scope?: WordScope; scopeLabel?: string }
   | { name: 'settings' }
   | { name: 'report' }
   | { name: 'about' }
@@ -40,6 +41,7 @@ let nextKey = 1;
 export function useRouter() {
   const [stack, setStack] = useState<Entry[]>([{ key: 0, route: { name: 'home' } }]);
   const [exitHint, setExitHint] = useState(false);
+  const lastHint = useRef(0);
   const stackRef = useRef(stack);
   stackRef.current = stack;
   // Pops caused by our own history.go() when switching place: the stack is already set.
@@ -80,16 +82,15 @@ export function useRouter() {
     if (!Capacitor.isNativePlatform()) return;
     let remove: (() => Promise<void>) | undefined;
     void NativeApp.addListener('backButton', () => {
-      if (document.querySelector('[data-overlay]')) {
-        window.dispatchEvent(new CustomEvent(OVERLAY_CLOSE_EVENT));
-        return;
-      }
+      const keys=document.querySelector<HTMLButtonElement>(".screen[aria-hidden=false] .gkeys [data-close]");
       const current = stackRef.current;
-      if (current.length > 1) { history.back(); return; }
-      if (current[0].route.name !== 'home') { goTab('home'); return; }
-      // Back at Home stays in the app, as before.
-      setExitHint(true);
-      window.setTimeout(() => setExitHint(false), 1400);
+      const step = backStep({ keysOpen: Boolean(keys), overlayOpen: Boolean(document.querySelector('.screen[aria-hidden=false] [data-overlay]')), depth: current.length, atHome: current[0].route.name === 'home', lastHintAt: lastHint.current, now: Date.now() });
+      if (step === 'keys') keys?.click();
+      else if (step === 'overlay') window.dispatchEvent(new CustomEvent(OVERLAY_CLOSE_EVENT));
+      else if (step === 'pop') history.back();
+      else if (step === 'home') goTab('home');
+      else if (step === 'hint') { lastHint.current = Date.now(); setExitHint(true); window.setTimeout(() => setExitHint(false), BACK_WINDOW_MS); }
+      else void NativeApp.minimizeApp();
     }).then(handle => { remove = () => handle.remove(); });
     return () => { void remove?.(); };
   }, [goTab]);
